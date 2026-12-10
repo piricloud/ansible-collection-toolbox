@@ -1,0 +1,38 @@
+---
+# Apply the Piri Ceph baseline plus customer deltas (ceph_config_common, ceph_config_region,
+# ceph_config_checks_*, ceph_config_mgr_modules_*) to the cluster from a cephadm _admin host
+# (inventory group ceph-admin). RGW Keystone settings apply when enable_ceph_rgw is on.
+#
+#   kolla-ansible playbook run ceph_config -i <inventory> --check
+#   kolla-ansible playbook run ceph_config -i <inventory> [-e ceph_config_restart=true]
+- name: Manage Ceph cluster settings
+  hosts: "{{ ceph_config_hosts | default('ceph-admin') }}"
+  become: true
+  gather_facts: false
+  vars_files:
+    - vars/baseline.yml
+    - vars/layers.yml
+  vars:
+    # Collect the cluster's _admin hosts for the checks in the next play.
+    ceph_config_admin_checks: true
+    # Plain YAML on purpose: a regex inside a Jinja string literal keeps doubled backslashes.
+    ceph_rgw_restart_entry:
+      who_regex: '^client\.rgw'
+      service: "{{ ceph_rgw_service_name | default('rgw.default') }}"
+    # ceph_rgw_service_name: "" (cluster without a cephadm RGW service) disables RGW restarts.
+    ceph_config_restart_map: "{{ [ceph_rgw_restart_entry] if ceph_rgw_restart_entry.service else [] }}"
+  roles:
+    - role: piricloud.toolbox.ceph_config
+
+# Every host labelled _admin in the cluster must have cephadm and the ceph CLI from the
+# expected apt repository (ceph_config_apt_repo_regex), matching the cluster version.
+# Read-only: reports and fails, installs nothing.
+- name: Check Ceph admin nodes
+  hosts: ceph_config_admin_nodes
+  become: false
+  gather_facts: false
+  tasks:
+    - name: Check packages, commands, versions and apt repository
+      ansible.builtin.include_role:
+        name: piricloud.toolbox.ceph_config
+        tasks_from: admin_node

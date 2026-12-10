@@ -1,0 +1,4 @@
+// {{ auto_upgrades_marker }}
+// Read after 20auto-upgrades, so these values win.
+APT::Periodic::Update-Package-Lists "{{ '1' if auto_upgrades_update_package_lists | bool else '0' }}";
+APT::Periodic::Unattended-Upgrade "{{ '1' if auto_upgrades_unattended | bool else '0' }}";

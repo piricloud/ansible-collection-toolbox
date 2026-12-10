@@ -1,0 +1,6 @@
+---
+- name: Apply for real (used by verify for leak tests)
+  hosts: all
+  gather_facts: false
+  roles:
+    - role: piricloud.toolbox.ceph_config

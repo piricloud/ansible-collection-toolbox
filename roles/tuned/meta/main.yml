@@ -1,0 +1,21 @@
+---
+galaxy_info:
+  role_name: tuned
+  author: Piri Cloud
+  description: Install TuneD, manage custom profiles built on stock profiles and select one per host group
+  license: Apache-2.0
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+    - name: EL
+      versions:
+        - "9"
+  galaxy_tags:
+    - tuned
+    - performance
+    - tuning
+    - sysctl
+dependencies: []

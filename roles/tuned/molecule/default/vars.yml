@@ -1,0 +1,26 @@
+---
+all:
+  vars:
+    tuned_profiles:
+      piri-base:
+        summary: Test baseline
+        include: throughput-performance
+        sections:
+          sysctl:
+            vm.swappiness: 5
+      piri-compute:
+        summary: Test compute
+        include: piri-base
+        sections:
+          cpu:
+            governor: performance
+          sysctl:
+            kernel.numa_balancing: false
+      piri-storage:
+        include: piri-base
+    tuned_group_profiles:
+      - {group: storage, profile: piri-storage}
+      - {group: compute, profile: piri-compute}
+    tuned_main_conf:
+      dynamic_tuning: false
+      log_file_count: 3

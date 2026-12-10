@@ -1,0 +1,32 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Load results
+      ansible.builtin.set_fact:
+        state: "{{ lookup('ansible.builtin.file', fake_root ~ '/state.json') | from_json }}"
+        log: "{{ lookup('ansible.builtin.file', fake_root ~ '/calls.log') }}"
+
+    - name: Split the call log per run
+      ansible.builtin.set_fact:
+        runs: "{{ log.split('--- ') }}"
+
+    - name: Profile applied only when its chain changed or the selection changed
+      ansible.builtin.assert:
+        that:
+          - runs | length == 5
+          - runs[0] is search('(?m)^profile piri-compute$')
+          - runs[1] is not search('(?m)^profile ')
+          - runs[2] is search('(?m)^profile piri-compute$')
+          - runs[3] is not search('(?m)^profile ')
+          - runs[3] is not search('(?m)^verify')
+          - runs[4] is search('(?m)^profile virtual-host$')
+          - state.active == 'virtual-host'
+        fail_msg: "{{ runs }}"
+
+    - name: The previously active custom profile is still there
+      ansible.builtin.stat:
+        path: "{{ tuned_profiles_dir }}/piri-compute/tuned.conf"
+      register: compute
+      failed_when: not compute.stat.exists

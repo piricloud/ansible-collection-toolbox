@@ -1,0 +1,14 @@
+---
+all:
+  vars:
+    fake_ceph_initial_state:
+      config: {}
+      modules:
+        always_on: [balancer, crash]
+        enabled: [cephadm, dashboard, restful]
+        disabled:
+          prometheus: {can_run: true, error_string: ""}
+          rgw: {can_run: true, error_string: ""}
+          rook: {can_run: false, error_string: "kubernetes not installed"}
+      checks:
+        kernel_security: enabled

@@ -1,0 +1,30 @@
+---
+- name: Verify input validation
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Load case results
+      ansible.builtin.set_fact:
+        r: "{{ lookup('ansible.builtin.file', fake_root ~ '/results.json') | from_json }}"
+
+    - name: List written needrestart drop-ins
+      ansible.builtin.find:
+        paths: "{{ auto_upgrades_needrestart_conf_dir }}"
+      register: dropins
+
+    - name: Every invalid case failed with a clear message
+      ansible.builtin.assert:
+        that:
+          # restart mode 'a' is rejected by meta/argument_specs.yml (choices)
+          - "'auto_upgrades_needrestart_restart' in r.restart_auto"
+          - "'Check the settings' in r.reboot_option"
+          - "'Check the settings' in r.blacklist_option"
+          - "'Check the settings' in r.quote_in_blacklist"
+          - "'Check the settings' in r.no_origins"
+          - "'Write the needrestart drop-in' in r.perl_syntax"
+        fail_msg: "{{ r | to_json }}"
+
+    # Only perl_syntax reached the drop-in, and validate kept it from being written.
+    - name: No invalid needrestart drop-in was written
+      ansible.builtin.assert:
+        that: dropins.files | length == 0

@@ -1,0 +1,45 @@
+---
+- name: Compute pending option changes
+  ansible.builtin.set_fact:
+    ceph_config_pending: >-
+      {{ ceph_config_effective_settings
+         | piricloud.toolbox.ceph_config_pending(ceph_config_dump.stdout | from_json, ceph_config_secret_regex) }}
+  no_log: true
+
+- name: Pending Ceph config changes
+  ansible.builtin.debug:
+    msg: "{{ ceph_config_pending | piricloud.toolbox.ceph_config_describe }}"
+  changed_when: ceph_config_pending | length > 0
+
+- name: Set config options
+  ansible.builtin.command:
+    argv: "{{ ceph_config_cli | split + ['config', 'set', item.who, item.option, item.value] }}"
+  loop: "{{ ceph_config_pending }}"
+  loop_control:
+    label: "{{ item.who }} {{ item.option }}"
+  changed_when: true
+  no_log: "{{ item.secret }}"
+  when: not ansible_check_mode
+
+- name: Compute removals for exclusive options
+  ansible.builtin.set_fact:
+    ceph_config_removals: "{{ ceph_config_effective_settings | piricloud.toolbox.ceph_config_removals(ceph_config_dump.stdout | from_json) }}"
+
+- name: Pending Ceph config removals (option set elsewhere than its exclusive entry)
+  ansible.builtin.debug:
+    msg: "{{ ceph_config_removals | map(attribute='who') | zip(ceph_config_removals | map(attribute='option')) | map('join', ' ') | list }}"
+  changed_when: ceph_config_removals | length > 0
+
+# Runs after `config set`, so the exclusive value is in place before overrides go.
+- name: Remove options shadowing exclusive entries
+  ansible.builtin.command:
+    argv: "{{ ceph_config_cli | split + ['config', 'rm', item.who, item.option] }}"
+  loop: "{{ ceph_config_removals }}"
+  loop_control:
+    label: "{{ item.who }} {{ item.option }}"
+  changed_when: true
+  when: not ansible_check_mode
+
+- name: Record which sections changed
+  ansible.builtin.set_fact:
+    ceph_config_changed_whos: "{{ (ceph_config_pending + ceph_config_removals) | map(attribute='who') | unique | list }}"

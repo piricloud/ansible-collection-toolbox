@@ -1,0 +1,20 @@
+---
+# TuneD on bare-metal hosts: installs TuneD, writes the piri-* profiles plus customer deltas
+# (tuned_profiles_common, tuned_profiles_region), sets tuned-main.conf options and activates the
+# profile picked per host (tuned_group_profiles_region, or the host var tuned_profile).
+#
+#   kolla-ansible playbook run tuned -i <inventory> --check [--limit <hosts>]
+#   kolla-ansible playbook run tuned -i <inventory> [--limit <hosts>]
+#
+# Hosts are handled in batches (tuned_serial, default 25%); a failure stops later batches.
+- name: Manage TuneD
+  hosts: "{{ tuned_hosts | default('baremetal') }}"
+  become: true
+  gather_facts: false
+  serial: "{{ tuned_serial | default('25%') }}"
+  max_fail_percentage: 0
+  vars_files:
+    - vars/baseline.yml
+    - vars/layers.yml
+  roles:
+    - role: piricloud.toolbox.tuned

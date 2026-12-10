@@ -1,0 +1,17 @@
+---
+all:
+  hosts:
+    instance:
+      ansible_connection: local
+      ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  vars:
+    fake_root: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/root"
+    auditd_install: false
+    auditd_manage_service: false
+    auditd_sshd_validate: false
+    auditd_auditctl_cli: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/molecule/resources/fake-auditctl"
+    auditd_conf_path: "{{ fake_root }}/etc/audit/auditd.conf"
+    auditd_rules_dir: "{{ fake_root }}/etc/audit/rules.d"
+    auditd_plugins_dir: "{{ fake_root }}/etc/audit/plugins.d"
+    auditd_systemd_dropin_dir: "{{ fake_root }}/etc/systemd/system/auditd.service.d"
+    auditd_sshd_dropin_path: "{{ fake_root }}/etc/ssh/sshd_config.d/10-piri-audit.conf"

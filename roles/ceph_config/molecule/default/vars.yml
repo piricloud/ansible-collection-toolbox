@@ -1,0 +1,52 @@
+---
+all:
+  vars:
+    fake_ceph_initial_state:
+      config:
+        global:
+          mon_max_pg_per_osd: "250"
+          public_network: 10.0.1.0/24
+          cluster_network: 10.0.2.0/24
+        osd:
+          osd_max_backfills: "2"
+        mgr:
+          mgr/balancer/mode: upmap
+          mgr/cephadm/migration_current: "7"
+          mgr/dashboard/RGW_API_ACCESS_KEY: AUTO-GENERATED
+        osd/host:node1:
+          osd_memory_target: "4294967296"
+        osd.7:
+          osd_mclock_max_capacity_iops_ssd: "55000.000000"
+      modules:
+        always_on: [balancer, crash]
+        enabled: [cephadm, dashboard, restful]
+        disabled:
+          prometheus: {can_run: true, error_string: ""}
+          rgw: {can_run: true, error_string: ""}
+          rook: {can_run: false, error_string: "kubernetes not installed"}
+      checks:
+        kernel_security: enabled
+        public_network: enabled
+        osd_mtu_size: disabled
+    ceph_config_settings:
+      - {who: global, option: mon_max_pg_per_osd, value: 300}
+      - {who: global, option: osd_pool_default_size, value: 3}
+      - {who: client.rgw, option: rgw_keystone_implicit_tenants, value: true}
+      - {who: client.rgw, option: rgw_keystone_accepted_roles, value: "admin, member, _member_"}
+      - {who: client.rgw, option: rgw_keystone_api_version, value: "3"}
+      - {who: client.rgw, option: rgw_keystone_admin_password, value: S3CRET-XYZ, secret: true}
+      - {who: global, option: osd_mclock_max_capacity_iops_ssd, value: 80000, exclusive: true}
+    ceph_config_settings_overrides:
+      - {who: global, option: mon_max_pg_per_osd, value: 400}
+      - {who: osd, option: osd_max_backfills, value: null}
+    ceph_config_checks:
+      kernel_security: false
+      public_network: false
+      osd_mtu_size: true
+    ceph_config_mgr_modules:
+      cephadm: true
+      prometheus: true
+      rgw: true
+      balancer: true
+    ceph_config_mgr_modules_overrides:
+      rgw: false

@@ -1,0 +1,26 @@
+---
+- name: Set auditd.conf options
+  ansible.builtin.lineinfile:
+    path: "{{ auditd_conf_path }}"
+    regexp: '^\s*#*\s*{{ item.key | regex_escape }}\s*='
+    line: "{{ item.key }} = {{ item.value }}"
+    # auditd refuses to start when auditd.conf is writable by others.
+    mode: "0640"
+  loop: "{{ auditd_conf | dict2items }}"
+  loop_control:
+    label: "{{ item.key }} = {{ item.value }}"
+  notify: Restart auditd
+
+- name: Write the audit rules
+  ansible.builtin.template:
+    src: rules.j2
+    dest: "{{ auditd_rules_dir }}/{{ auditd_rules_file }}"
+    mode: "0640"
+  notify: Load audit rules
+
+- name: Configure the syslog plugin
+  ansible.builtin.template:
+    src: syslog.conf.j2
+    dest: "{{ auditd_plugins_dir }}/syslog.conf"
+    mode: "0640"
+  notify: Restart auditd

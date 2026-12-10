@@ -1,0 +1,23 @@
+---
+- name: Compute drift
+  ansible.builtin.set_fact:
+    ceph_config_drift: >-
+      {{ ceph_config_dump.stdout | from_json
+         | piricloud.toolbox.ceph_config_drift(ceph_config_effective_settings, ceph_config_drift_ignore) }}
+  no_log: true
+
+- name: Options set in the cluster but not declared (not changed by this role)
+  ansible.builtin.debug:
+    msg: "{{ ceph_config_drift if ceph_config_drift else 'none' }}"
+
+- name: Compute mgr module drift
+  ansible.builtin.set_fact:
+    ceph_config_mgr_modules_drift: >-
+      {{ ceph_config_effective_mgr_modules
+         | piricloud.toolbox.ceph_config_modules_drift(ceph_config_mgr_modules_ls.stdout | from_json) }}
+  when: ceph_config_effective_mgr_modules | length > 0
+
+- name: Mgr modules enabled in the cluster but not declared (not changed by this role)
+  ansible.builtin.debug:
+    msg: "{{ ceph_config_mgr_modules_drift if ceph_config_mgr_modules_drift else 'none' }}"
+  when: ceph_config_effective_mgr_modules | length > 0

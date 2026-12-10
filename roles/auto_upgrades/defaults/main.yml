@@ -1,0 +1,89 @@
+---
+# ---------------------------------------------------------------------------------------------
+# unattended-upgrades
+# ---------------------------------------------------------------------------------------------
+# Install packages on their own (apt-daily-upgrade.timer + APT::Periodic::Unattended-Upgrade).
+# false: the periodic run is switched off in apt config and the timer is stopped and disabled;
+# unattended-upgrades stays installed and its config below still applies to manual runs.
+auto_upgrades_unattended: false
+
+# Refresh the package lists daily (apt-daily.timer). Changes nothing on the host; keeps the
+# pending-update report current.
+auto_upgrades_update_package_lists: true
+
+# Origins unattended-upgrades may install from. Replaces the distro list (#clear), so the
+# release/updates pockets and ESM apps are not used unless listed here.
+auto_upgrades_allowed_origins:
+  - "${distro_id}:${distro_codename}-security"
+  - "${distro_id}ESM:${distro_codename}-infra-security"
+
+# Packages unattended-upgrades never touches (Python regular expressions, matched against the
+# package name). A package that depends on a blacklisted one is held back too.
+auto_upgrades_package_blacklist: []
+
+# Other Unattended-Upgrade::<option> values, {option: value}. Strings are quoted, booleans become
+# "true"/"false". Automatic-Reboot stays false whatever is set here (see validate.yml).
+auto_upgrades_unattended_options: {}
+
+# ---------------------------------------------------------------------------------------------
+# needrestart
+# ---------------------------------------------------------------------------------------------
+# Write the needrestart drop-in. Without it, Ubuntu 24.04 restarts services after every apt or
+# unattended-upgrades run (Ubuntu mode, LP #2055437).
+auto_upgrades_needrestart: true
+
+# l = list only, i = ask (falls back to list without a TTY), a = restart automatically.
+# Setting it explicitly also turns Ubuntu mode off (LP #2068543, needrestart >= 3.6-7ubuntu4.1).
+auto_upgrades_needrestart_restart: l
+
+# systemd units needrestart never restarts, even when run with -r a (Perl regexes on the unit name).
+auto_upgrades_needrestart_never_restart: []
+
+# Containers needrestart never restarts (Perl regexes on the container name).
+auto_upgrades_needrestart_never_restart_containers:
+  - ".*"
+
+# Kernel and microcode hints: 1 = show, 0 = off, -1 = show only in batch mode.
+auto_upgrades_needrestart_kernelhints: 1
+auto_upgrades_needrestart_ucodehints: 1
+
+# ---------------------------------------------------------------------------------------------
+# Paths and commands (overridable for tests)
+# ---------------------------------------------------------------------------------------------
+auto_upgrades_apt_conf_dir: /etc/apt/apt.conf.d
+# Sorts after 20auto-upgrades (Ubuntu's switch) so its values win.
+auto_upgrades_periodic_file: 99piri-auto-upgrades
+# Sorts after 50unattended-upgrades (the distro defaults).
+auto_upgrades_unattended_file: 52piri-unattended-upgrades
+auto_upgrades_needrestart_conf_dir: /etc/needrestart/conf.d
+auto_upgrades_needrestart_conf_file: 50-piri.conf
+# needrestart's main config; it reads conf.d itself. Used to check the effective restart mode.
+auto_upgrades_needrestart_main_conf: /etc/needrestart/needrestart.conf
+
+auto_upgrades_install: true
+auto_upgrades_packages:
+  - unattended-upgrades
+  - needrestart
+
+# Start/stop and enable/disable apt-daily-upgrade.timer and run the post-apply checks.
+auto_upgrades_manage_service: true
+auto_upgrades_timer: apt-daily-upgrade.timer
+
+# Check new needrestart drop-ins with `perl -c` before writing them.
+auto_upgrades_validate: true
+
+# Header written to every file the role manages.
+auto_upgrades_marker: "Managed by Ansible (role auto_upgrades)"
+
+# ---------------------------------------------------------------------------------------------
+# Report and verification
+# ---------------------------------------------------------------------------------------------
+# Read-only report per host: running vs installed kernel, reboot-required, services and
+# containers needrestart would restart, pending (security) updates. Runs in check mode too.
+auto_upgrades_report: true
+# needrestart scans every process; give it time on busy hypervisors.
+auto_upgrades_report_timeout: 120
+
+# After applying, check that apt and needrestart resolve to the declared settings.
+auto_upgrades_verify: true
+auto_upgrades_verify_fail: true

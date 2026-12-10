@@ -1,0 +1,5 @@
+.ansible/
+.cache/
+__pycache__/
+.pytest_cache/
+*.tar.gz

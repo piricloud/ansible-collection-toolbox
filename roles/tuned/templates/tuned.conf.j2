@@ -1,0 +1,20 @@
+#
+# {{ tuned_marker }}. Local changes are overwritten.
+#
+
+[main]
+summary={{ tuned_item.value.summary | default(tuned_item.key) }}
+{% if tuned_item.value.include | default('') | length > 0 %}
+include={{ tuned_item.value.include }}
+{% endif %}
+{% for section, options in (tuned_item.value.sections | default({})).items() %}
+
+[{{ section }}]
+{% for option, value in options.items() %}
+{% if value is sameas true or value is sameas false %}
+{{ option }}={{ value | lower }}
+{% else %}
+{{ option }}={{ value }}
+{% endif %}
+{% endfor %}
+{% endfor %}

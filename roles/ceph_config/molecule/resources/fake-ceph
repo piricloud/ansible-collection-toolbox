@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Minimal stand-in for the ceph CLI used by the ceph_config molecule tests.
+
+State lives in $FAKE_CEPH_STATE (JSON), every invocation is appended to
+$FAKE_CEPH_LOG. Output formats mirror Ceph 19.2/20.2.
+"""
+import json
+import os
+import sys
+
+state_path = os.environ["FAKE_CEPH_STATE"]
+with open(os.environ["FAKE_CEPH_LOG"], "a") as log:
+    log.write(" ".join(sys.argv[1:]) + "\n")
+with open(state_path) as f:
+    state = json.load(f)
+config = state.setdefault("config", {})
+checks = state.setdefault("checks", {})
+modules = state.setdefault("modules", {"always_on": [], "enabled": [], "disabled": {}})
+# Options known to the fake cluster (`ceph config ls`); a scenario may override
+# them with "known_options" in its state.
+KNOWN_OPTIONS = [
+    "cluster_network", "mgr/balancer/mode", "mgr/cephadm/migration_current",
+    "mgr/dashboard/RGW_API_ACCESS_KEY", "mon_host", "mon_max_pg_per_osd",
+    "osd_max_backfills", "osd_mclock_max_capacity_iops_ssd", "osd_memory_target",
+    "osd_pool_default_size", "public_network", "rgw_keystone_accepted_roles",
+    "rgw_keystone_admin_password", "rgw_keystone_api_version",
+    "rgw_keystone_barbican_password", "rgw_keystone_implicit_tenants",
+    "rgw_trust_forwarded_https",
+]
+args = [a for a in sys.argv[1:] if a not in ("-f", "--format", "json")]
+
+
+def save():
+    with open(state_path, "w") as f:
+        json.dump(state, f, indent=1, sort_keys=True)
+
+
+def fail(msg, code=22):
+    sys.stderr.write(msg + "\n")
+    sys.exit(code)
+
+
+def split_who(who):
+    section, _, mask = who.partition("/")
+    return section, mask
+
+
+if args[:2] == ["config", "dump"]:
+    out = []
+    for who, opts in sorted(config.items()):
+        section, mask = split_who(who)
+        for name, value in sorted(opts.items()):
+            out.append({"section": section, "name": name, "value": value,
+                        "level": "basic", "can_update_at_runtime": True,
+                        "mask": mask})
+    print(json.dumps(out))
+elif args[:1] == ["versions"]:
+    print(json.dumps({"overall": {
+        "ceph version %s (0000) squid (stable)" % v: 1 for v in state.get("versions", ["19.2.3"])}}))
+elif args[:3] == ["orch", "host", "ls"]:
+    label = args[args.index("--label") + 1] if "--label" in args else None
+    print(json.dumps([h for h in state.get("hosts", [])
+                      if label is None or label in h.get("labels", [])]))
+elif args[:2] == ["config", "rm"]:
+    config.get(args[2], {}).pop(args[3], None)
+    if args[2] in config and not config[args[2]]:
+        del config[args[2]]
+    save()
+elif args[:2] == ["config", "ls"]:
+    print(json.dumps(state.get("known_options", KNOWN_OPTIONS)))
+elif args[:2] == ["config", "get"]:
+    print(config.get(args[2], {}).get(args[3], ""))
+elif args[:2] == ["config", "set"]:
+    who, name, value = args[2], args[3], args[4]
+    if name not in state.get("known_options", KNOWN_OPTIONS):
+        fail("Error ENOENT: unrecognized config option '%s'" % name, 2)
+    if value == "FAIL-ME":
+        fail("Error EINVAL: invalid value for %s: %s" % (name, value))
+    config.setdefault(who, {})[name] = value
+    save()
+elif args[:3] == ["cephadm", "config-check", "ls"]:
+    print(json.dumps([{"name": n, "status": s, "description": n,
+                       "healthcheck_name": n.upper(), "valid": True}
+                      for n, s in checks.items()]))
+elif args[:2] == ["cephadm", "config-check"] and args[2] in ("enable", "disable"):
+    if args[3] not in checks:
+        fail("Error ENOENT: unknown check %s" % args[3], 2)
+    checks[args[3]] = args[2] + "d"
+    save()
+    print("ok")
+elif args[:3] == ["mgr", "module", "ls"]:
+    print(json.dumps({
+        "always_on_modules": modules["always_on"],
+        "enabled_modules": modules["enabled"],
+        "disabled_modules": [dict(name=n, module_options={}, **v)
+                             for n, v in sorted(modules["disabled"].items())],
+        "force_disabled_modules": {}}))
+elif args[:3] == ["mgr", "module", "enable"]:
+    name = args[3]
+    if name not in modules["disabled"]:
+        fail("Error ENOENT: all mgr daemons do not support module '%s'" % name, 2)
+    if not modules["disabled"][name]["can_run"]:
+        fail("Error ENOENT: module '%s' reports that it cannot run" % name, 2)
+    del modules["disabled"][name]
+    modules["enabled"].append(name)
+    save()
+elif args[:3] == ["mgr", "module", "disable"]:
+    name = args[3]
+    if name in modules["always_on"]:
+        fail("Error EINVAL: module '%s' cannot be disabled (always-on)" % name)
+    if name in modules["enabled"]:
+        modules["enabled"].remove(name)
+        modules["disabled"][name] = {"can_run": True, "error_string": ""}
+        save()
+elif args[:2] == ["orch", "restart"]:
+    print("Scheduled to restart %s" % args[2])
+else:
+    fail("fake-ceph: unsupported command: %s" % " ".join(args), 1)

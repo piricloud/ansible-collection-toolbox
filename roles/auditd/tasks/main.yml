@@ -1,0 +1,40 @@
+---
+- name: Merge declared rule blocks and control settings
+  ansible.builtin.set_fact:
+    auditd_effective_rules: "{{ auditd_rules | combine(auditd_rules_overrides) }}"
+    auditd_effective_control: "{{ auditd_control_defaults | combine(auditd_control) }}"
+
+- name: Validate declared rules
+  ansible.builtin.include_tasks: validate.yml
+
+# Before the package: the first start after installation must already have the drop-ins.
+- name: Write the auditd unit drop-ins
+  ansible.builtin.include_tasks: unit.yml
+
+- name: Install the audit packages
+  ansible.builtin.include_tasks: install.yml
+  when: auditd_install | bool
+
+- name: Write the auditd configuration and rules
+  ansible.builtin.include_tasks: config.yml
+
+- name: Log SSH key fingerprints
+  ansible.builtin.include_tasks: sshd.yml
+  when: auditd_sshd_log_level | length > 0
+
+- name: Enable and start auditd
+  ansible.builtin.systemd_service:
+    name: "{{ auditd_service_name }}"
+    enabled: true
+    state: started
+  when: auditd_manage_service | bool
+
+- name: Apply pending changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Verify the loaded rules
+  ansible.builtin.include_tasks: verify.yml
+  when:
+    - auditd_verify | bool
+    # In check mode the handlers did not run; the kernel still has the old rules.
+    - not ansible_check_mode

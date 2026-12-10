@@ -1,0 +1,26 @@
+---
+- name: Verify input validation
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Load case results
+      ansible.builtin.set_fact:
+        r: "{{ lookup('ansible.builtin.file', fake_ceph_dir ~ '/results.json') | from_json }}"
+        calls: "{{ lookup('ansible.builtin.file', fake_ceph_dir ~ '/calls.log') }}"
+
+    - name: Every invalid case failed with a clear message
+      ansible.builtin.assert:
+        that:
+          - "'duplicate' in r.duplicate and 'global mon_max_pg_per_osd' in r.duplicate"
+          - "'no_such_check' in r.unknown_check and 'kernel_security' in r.unknown_check"
+          - "'scalar' in r.non_scalar"
+          - "'who' in r.missing_who"
+          - "'client.rgw rgw_keystone_no_such_option' in r.unknown_option and 'Unknown config option' in r.unknown_option"
+          - "'no_such_module' in r.unknown_module and 'prometheus' in r.unknown_module"
+          - "'balancer' in r.disable_always_on and 'always-on' in r.disable_always_on"
+          - "'rook' in r.cannot_run and 'kubernetes not installed' in r.cannot_run"
+        fail_msg: "{{ r | to_json }}"
+
+    - name: Nothing was changed by invalid runs
+      ansible.builtin.assert:
+        that: "calls is not search('config set|config-check (enable|disable)|mgr module (enable|disable)')"

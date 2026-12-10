@@ -1,0 +1,13 @@
+---
+# sshd uses the first value it reads; Ubuntu includes sshd_config.d/*.conf at the top of
+# sshd_config, and 10- sorts before cloud-init's 50-cloud-init.conf.
+- name: Set the sshd log level
+  ansible.builtin.copy:
+    dest: "{{ auditd_sshd_dropin_path }}"
+    content: |
+      # {{ auditd_marker }}
+      # VERBOSE logs the key fingerprint of every login ("Accepted publickey for ... SHA256:...").
+      LogLevel {{ auditd_sshd_log_level }}
+    mode: "0644"
+    validate: "{{ '/usr/sbin/sshd -t -f %s' if auditd_sshd_validate | bool else omit }}"
+  notify: Reload sshd

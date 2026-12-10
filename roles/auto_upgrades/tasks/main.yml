@@ -1,0 +1,30 @@
+---
+- name: Validate the settings
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Install the packages
+  ansible.builtin.include_tasks: install.yml
+  when: auto_upgrades_install | bool
+
+# needrestart first: if unattended-upgrades is switched on in the same run, its first run
+# must already find needrestart in list-only mode.
+- name: Configure needrestart
+  ansible.builtin.include_tasks: needrestart.yml
+  when: auto_upgrades_needrestart | bool
+
+- name: Configure unattended-upgrades
+  ansible.builtin.include_tasks: unattended.yml
+
+- name: Report the patch state
+  ansible.builtin.include_tasks: report.yml
+  when:
+    - auto_upgrades_report | bool
+    - auto_upgrades_manage_service | bool
+
+- name: Verify the effective settings
+  ansible.builtin.include_tasks: verify.yml
+  when:
+    - auto_upgrades_verify | bool
+    - auto_upgrades_manage_service | bool
+    # In check mode the files were not written; the host still has the old settings.
+    - not ansible_check_mode

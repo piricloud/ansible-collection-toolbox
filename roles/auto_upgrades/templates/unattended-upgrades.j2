@@ -1,0 +1,24 @@
+// {{ auto_upgrades_marker }}
+// Read after 50unattended-upgrades; #clear drops the distro's list before ours is set.
+
+#clear Unattended-Upgrade::Allowed-Origins;
+Unattended-Upgrade::Allowed-Origins {
+{% for origin in auto_upgrades_allowed_origins %}
+	"{{ origin }}";
+{% endfor %}
+};
+
+// Never upgraded unattended (regular expressions); packages depending on them are held back too.
+#clear Unattended-Upgrade::Package-Blacklist;
+Unattended-Upgrade::Package-Blacklist {
+{% for re in auto_upgrades_package_blacklist %}
+	"{{ re }}";
+{% endfor %}
+};
+
+// Reboots are planned (rolling, Ceph noout, VMs migrated), never done by unattended-upgrades.
+Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "false";
+{% for key, value in auto_upgrades_unattended_options | dictsort %}
+Unattended-Upgrade::{{ key }} "{{ (value | string | lower) if value is boolean else value }}";
+{% endfor %}

@@ -1,0 +1,76 @@
+---
+# Ask the tools themselves what they will do, instead of trusting the files we wrote: another
+# apt.conf.d or needrestart conf.d file sorting later could override them.
+- name: Read the effective apt settings
+  ansible.builtin.command:
+    argv: [apt-config, dump, APT::Periodic, Unattended-Upgrade::Automatic-Reboot]
+  register: auto_upgrades_apt_dump
+  changed_when: false
+
+# Evaluates needrestart.conf (which reads conf.d) the way needrestart does, without running it.
+- name: Read the effective needrestart settings
+  ansible.builtin.command:
+    argv:
+      - perl
+      - -e
+      - >-
+        our %nrconf; my $c = do { local $/; open my $fh, '<', $ARGV[0] or die "$ARGV[0]: $!"; <$fh> };
+        eval $c; die $@ if $@;
+        print "restart=", $nrconf{restart} // 'undef', "\n";
+        print "rc=$_\n" for grep { !$nrconf{override_rc}{$_} } keys %{$nrconf{override_rc}};
+        print "rc_restart=$_\n" for grep { $nrconf{override_rc}{$_} } keys %{$nrconf{override_rc}};
+      - "{{ auto_upgrades_needrestart_main_conf }}"
+    # Otherwise the module expands $_ and friends from the environment before perl sees them.
+    expand_argument_vars: false
+  register: auto_upgrades_nr_dump
+  changed_when: false
+  when: auto_upgrades_needrestart | bool
+
+- name: Read the timer state
+  ansible.builtin.command:
+    argv: [systemctl, is-enabled, "{{ auto_upgrades_timer }}"]
+  register: auto_upgrades_timer_enabled
+  changed_when: false
+  failed_when: false
+
+- name: Compare effective and declared settings
+  ansible.builtin.set_fact:
+    auto_upgrades_problems: >-
+      {{
+        ([] if apt_uu == ('1' if auto_upgrades_unattended | bool else '0')
+           else ['APT::Periodic::Unattended-Upgrade is ' ~ (apt_uu or 'unset') ~ ' (another apt.conf.d file wins?)'])
+        + ([] if apt_reboot == 'false' else ['Unattended-Upgrade::Automatic-Reboot is ' ~ (apt_reboot or 'unset')])
+        + ([] if (auto_upgrades_timer_enabled.stdout == 'enabled') == (auto_upgrades_unattended | bool)
+           else [auto_upgrades_timer ~ ' is ' ~ auto_upgrades_timer_enabled.stdout])
+        + ([] if not auto_upgrades_needrestart | bool or nr_restart == auto_upgrades_needrestart_restart
+           else ['needrestart restart mode is ' ~ nr_restart ~ ' (Ubuntu mode restarts services when undef)'])
+        + ([] if not auto_upgrades_needrestart | bool
+           else (auto_upgrades_needrestart_never_restart | map('regex_replace', '^', '(?^:') | map('regex_replace', '$', ')')
+                 | difference(nr_rc) | map('regex_replace', '^', 'not protected from restart: ') | list))
+        + ([] if not auto_upgrades_needrestart | bool
+           else (nr_rc_restart | map('regex_replace', '^', 'override_rc forces a restart: ') | list))
+      }}
+  vars:
+    apt_uu: "{{ auto_upgrades_apt_dump.stdout | regex_findall('(?m)^APT::Periodic::Unattended-Upgrade \"([^\"]*)\";') | last | default('') }}"
+    apt_reboot: "{{ auto_upgrades_apt_dump.stdout | regex_findall('(?m)^Unattended-Upgrade::Automatic-Reboot \"([^\"]*)\";') | last | default('') }}"
+    nr_out: "{{ auto_upgrades_nr_dump.stdout | default('') }}"
+    nr_restart: "{{ nr_out | regex_findall('(?m)^restart=(.*)$') | first | default('undef') }}"
+    nr_rc: "{{ nr_out | regex_findall('(?m)^rc=(.*)$') }}"
+    # Stock entries that force a restart and match one of our protected units would win at random
+    # (needrestart stops at the first matching key, hash order is random); report every one.
+    nr_rc_restart: "{{ nr_out | regex_findall('(?m)^rc_restart=(.*)$') }}"
+
+- name: Check the effective settings
+  ansible.builtin.assert:
+    that: auto_upgrades_problems | length == 0
+    fail_msg: "{{ auto_upgrades_problems | join('; ') }}"
+    success_msg: >-
+      unattended-upgrades {{ 'on' if auto_upgrades_unattended | bool else 'off' }}, no automatic reboot,
+      needrestart restart={{ auto_upgrades_needrestart_restart }}
+      ({{ auto_upgrades_needrestart_never_restart | length }} unit patterns protected)
+  when: auto_upgrades_verify_fail | bool
+
+- name: Report verification problems
+  ansible.builtin.debug:
+    msg: "{{ auto_upgrades_problems | join('; ') or 'none' }}"
+  when: not auto_upgrades_verify_fail | bool

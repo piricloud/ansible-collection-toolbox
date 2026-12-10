@@ -1,0 +1,46 @@
+---
+# Handlers run in this order. A restart also loads the rules (the unit's ExecStartPost runs
+# augenrules --load); loading them again afterwards is harmless and reports load errors here.
+- name: Restart auditd
+  ansible.builtin.systemd_service:
+    name: "{{ auditd_service_name }}"
+    state: restarted
+  when: auditd_manage_service | bool
+
+# The three handlers below all listen to "Load audit rules" and run in this order.
+- name: Read the audit status before loading rules
+  ansible.builtin.command:
+    argv: "{{ auditd_auditctl_cli.split() + ['-s'] }}"
+  register: auditd_status_before_load
+  changed_when: false
+  when: auditd_manage_service | bool
+  listen: Load audit rules
+
+- name: Load audit rules with augenrules
+  ansible.builtin.command:
+    argv: "{{ auditd_augenrules_cli.split() + ['--load'] }}"
+  register: auditd_augenrules_load
+  changed_when: true
+  # With -i a bad rule doesn't stop the load; the errors are printed and checked by verify.yml.
+  failed_when: auditd_augenrules_load.rc != 0 and (auditd_augenrules_load.stdout ~ auditd_augenrules_load.stderr) is not search('There was an error in line')
+  when:
+    - auditd_manage_service | bool
+    - auditd_status_before_load.stdout is not search('(?m)^enabled 2')
+  listen: Load audit rules
+
+- name: Report immutable audit rules
+  ansible.builtin.debug:
+    msg: >-
+      Audit rules are immutable (enabled 2) on this host: the new rules in
+      {{ auditd_rules_dir }}/{{ auditd_rules_file }} take effect after the next reboot.
+  when:
+    - auditd_manage_service | bool
+    - auditd_status_before_load.stdout is search('(?m)^enabled 2')
+  listen: Load audit rules
+
+- name: Reload sshd
+  ansible.builtin.command:
+    # Only acts when sshd runs (on noble ssh.socket may start it on demand).
+    argv: [systemctl, try-reload-or-restart, "{{ auditd_sshd_service_name }}"]
+  changed_when: true
+  when: auditd_manage_service | bool

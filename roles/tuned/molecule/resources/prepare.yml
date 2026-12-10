@@ -1,0 +1,52 @@
+---
+- name: Prepare a fake TuneD installation
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Create stock and custom profile directories
+      ansible.builtin.file:
+        path: "{{ fake_root }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - usr/lib/tuned/profiles/throughput-performance
+        - usr/lib/tuned/profiles/virtual-host
+        - etc/tuned/profiles/piri-old
+        - etc/tuned/profiles/local-custom
+
+    - name: Write stock profiles
+      ansible.builtin.copy:
+        dest: "{{ fake_root }}/usr/lib/tuned/profiles/{{ item.name }}/tuned.conf"
+        content: "{{ item.content }}"
+        mode: "0644"
+      loop:
+        - {name: throughput-performance, content: "[main]\nsummary=stock\n\n[sysctl]\nvm.swappiness=10\n"}
+        - {name: virtual-host, content: "[main]\nsummary=stock\ninclude=throughput-performance\n"}
+
+    # piri-old carries the role's marker (stale managed profile), local-custom doesn't.
+    - name: Write pre-existing custom profiles
+      ansible.builtin.copy:
+        dest: "{{ fake_root }}/etc/tuned/profiles/{{ item.name }}/tuned.conf"
+        content: "{{ item.content }}"
+        mode: "0644"
+      loop:
+        - {name: piri-old, content: "#\n# Managed by Ansible (role tuned). Local changes are overwritten.\n#\n[main]\nsummary=old\n"}
+        - {name: local-custom, content: "[main]\nsummary=hand-made\n"}
+
+    - name: Write tuned-main.conf
+      ansible.builtin.copy:
+        dest: "{{ fake_root }}/etc/tuned/tuned-main.conf"
+        content: "# Global tuned configuration file.\ndaemon = 1\ndynamic_tuning = 1\nreapply_sysctl = 1\n#log_file_count = 2\n"
+        mode: "0644"
+
+    - name: Write fake TuneD state
+      ansible.builtin.copy:
+        dest: "{{ fake_root }}/state.json"
+        content: '{"active": "throughput-performance", "mode": "manual"}'
+        mode: "0600"
+
+    - name: Reset fake tuned-adm call log
+      ansible.builtin.copy:
+        dest: "{{ fake_root }}/calls.log"
+        content: ""
+        mode: "0600"

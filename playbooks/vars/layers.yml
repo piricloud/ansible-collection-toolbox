@@ -1,0 +1,54 @@
+---
+# Role inputs from the layers, lowest first: piri_* (baseline.yml), *_common (globals.yml),
+# *_region (inventory group_vars), *_host (host vars). Each layer has its own name because
+# kolla-ansible passes globals.yml as extra vars, which would replace a same-named baseline.
+# A null value in a higher layer removes the entry below it; in lists use {remove: <item>}.
+
+ceph_config_settings: >-
+  {{ (piri_ceph_config_settings
+      + ((piri_ceph_config_rgw_keystone_settings
+          + [{'who': 'client.rgw', 'option': 'rgw_keystone_url',
+              'value': 'http://' ~ (kolla_internal_vip_address_master_region | default(kolla_internal_vip_address)) ~ ':5000'},
+             {'who': 'client.rgw', 'option': 'rgw_keystone_admin_password',
+              'value': ceph_rgw_keystone_password, 'secret': true}])
+         if enable_ceph_rgw | default(false) | bool and ceph_config_rgw_keystone | default(true) | bool
+         else []))
+     | piricloud.toolbox.ceph_config_merge(ceph_config_common | default([])) }}
+ceph_config_settings_overrides: "{{ ceph_config_region | default([]) }}"
+ceph_config_checks: >-
+  {{ [piri_ceph_config_checks, ceph_config_checks_common | default({}), ceph_config_checks_region | default({})]
+     | piricloud.toolbox.layer_dict }}
+ceph_config_mgr_modules: >-
+  {{ [piri_ceph_config_mgr_modules, ceph_config_mgr_modules_common | default({}), ceph_config_mgr_modules_region | default({})]
+     | piricloud.toolbox.layer_dict }}
+
+tuned_profiles: >-
+  {{ [piri_tuned_profiles, tuned_profiles_common | default({}), tuned_profiles_region | default({})]
+     | piricloud.toolbox.layer_dict(recursive=true) }}
+tuned_group_profiles: "{{ tuned_group_profiles_region | default(piri_tuned_group_profiles) }}"
+tuned_main_conf: >-
+  {{ [piri_tuned_main_conf, tuned_main_conf_common | default({}), tuned_main_conf_region | default({})]
+     | piricloud.toolbox.layer_dict }}
+
+auditd_rules: >-
+  {{ [piri_auditd_rules, auditd_rules_common | default({}), auditd_rules_region | default({})]
+     | piricloud.toolbox.layer_dict }}
+auditd_rules_overrides: {}
+auditd_conf: >-
+  {{ [piri_auditd_conf, auditd_conf_common | default({}), auditd_conf_region | default({})]
+     | piricloud.toolbox.layer_dict }}
+
+auto_upgrades_unattended: >-
+  {{ auto_upgrades_unattended_host
+     | default(auto_upgrades_unattended_region
+     | default(auto_upgrades_unattended_common
+     | default(piri_auto_upgrades_unattended))) }}
+auto_upgrades_allowed_origins: >-
+  {{ [piri_auto_upgrades_allowed_origins, auto_upgrades_allowed_origins_common | default([]),
+      auto_upgrades_allowed_origins_region | default([])] | piricloud.toolbox.layer_list }}
+auto_upgrades_package_blacklist: >-
+  {{ [piri_auto_upgrades_package_blacklist, auto_upgrades_package_blacklist_common | default([]),
+      auto_upgrades_package_blacklist_region | default([])] | piricloud.toolbox.layer_list }}
+auto_upgrades_needrestart_never_restart: >-
+  {{ [piri_auto_upgrades_needrestart_never_restart, auto_upgrades_needrestart_never_restart_common | default([]),
+      auto_upgrades_needrestart_never_restart_region | default([])] | piricloud.toolbox.layer_list }}

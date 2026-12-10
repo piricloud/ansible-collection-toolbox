@@ -1,0 +1,38 @@
+---
+- name: Converge with invalid input
+  hosts: all
+  gather_facts: false
+  vars:
+    cases:
+      duplicate:
+        ceph_config_settings:
+          - {who: global, option: mon_max_pg_per_osd, value: 300}
+          - {who: global, option: mon_max_pg_per_osd, value: 500}
+      unknown_check:
+        ceph_config_settings:
+          - {who: global, option: mon_max_pg_per_osd, value: 300}
+        ceph_config_checks: {no_such_check: false}
+      non_scalar:
+        ceph_config_settings:
+          - {who: global, option: mon_host, value: [a, b]}
+      unknown_module:
+        ceph_config_settings:
+          - {who: global, option: mon_max_pg_per_osd, value: 300}
+        ceph_config_mgr_modules: {no_such_module: true}
+      disable_always_on:
+        ceph_config_mgr_modules: {balancer: false}
+      cannot_run:
+        ceph_config_mgr_modules: {rook: true}
+      unknown_option:
+        ceph_config_settings:
+          - {who: global, option: mon_max_pg_per_osd, value: 300}
+          - {who: client.rgw, option: rgw_keystone_no_such_option, value: 3}
+      missing_who:
+        ceph_config_settings:
+          - {option: mon_max_pg_per_osd, value: 300}
+  tasks:
+    - name: Run each invalid case and record the error
+      ansible.builtin.include_tasks: run_case.yml
+      loop: "{{ cases | dict2items }}"
+      loop_control:
+        loop_var: case

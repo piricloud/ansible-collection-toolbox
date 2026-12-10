@@ -1,0 +1,8 @@
+---
+profile: production
+kinds:
+  - inventory: "**/molecule/*/vars.yml"
+  - inventory: "**/molecule/resources/inventory.yml"
+  - tasks: "**/molecule/validation/run_case.yml"
+mock_roles:
+  - tuned

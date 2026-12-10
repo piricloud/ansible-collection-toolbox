@@ -1,0 +1,7 @@
+---
+- name: Converge in check mode
+  hosts: all
+  gather_facts: false
+  check_mode: true
+  roles:
+    - role: piricloud.toolbox.ceph_config

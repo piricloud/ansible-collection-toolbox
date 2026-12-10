@@ -1,0 +1,74 @@
+---
+- name: Verify check mode and secret masking
+  hosts: all
+  gather_facts: false
+  vars:
+    state_file: "{{ fake_ceph_dir }}/state.json"
+    nested: >-
+      {{ ansible_playbook_python | dirname }}/ansible-playbook -vvv --diff
+      -i {{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/molecule/resources/inventory.yml
+      -i {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/vars.yml
+  tasks:
+    - name: Read state and call log after check-mode converge
+      ansible.builtin.set_fact:
+        state: "{{ lookup('ansible.builtin.file', state_file) | from_json }}"
+        calls: "{{ lookup('ansible.builtin.file', fake_ceph_dir ~ '/calls.log') }}"
+      no_log: true
+
+    - name: Check mode changed nothing
+      ansible.builtin.assert:
+        that:
+          - state.config.global.mon_max_pg_per_osd == "250"
+          - "'client.rgw' not in state.config"
+          - state.checks.kernel_security == "enabled"
+          - state.config['osd.3'].osd_mclock_max_capacity_iops_ssd == "41000.000000"
+          - "calls is not search('config (set|rm)|config-check (enable|disable)|mgr module (enable|disable)')"
+          - "'prometheus' not in state.modules.enabled"
+        quiet: true
+      no_log: true
+
+    - name: Nested check-mode run reports pending changes
+      ansible.builtin.command: "{{ nested }} --check {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/converge.yml"
+      register: check_run
+      changed_when: false
+
+    - name: Nested check-mode run where only config-checks differ
+      ansible.builtin.command: >-
+        {{ nested }} --check -e '{"ceph_config_settings": []}'
+        {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/converge.yml
+      register: checks_only_run
+      changed_when: false
+
+    - name: Nested check-mode run where only mgr modules differ
+      ansible.builtin.command: >-
+        {{ nested }} --check -e '{"ceph_config_settings": [], "ceph_config_checks": {}}'
+        {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/converge.yml
+      register: modules_only_run
+      changed_when: false
+
+    - name: Nested real run with a secret
+      ansible.builtin.command: "{{ nested }} {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/apply.yml"
+      register: real_run
+      changed_when: false
+
+    - name: Nested failing run with a secret
+      ansible.builtin.command: "{{ nested }} -e secret_value=FAIL-ME {{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/apply.yml"
+      register: fail_run
+      changed_when: false
+      failed_when: fail_run.rc == 0
+
+    - name: Check mode reported changes, secrets never appear in any output
+      ansible.builtin.assert:
+        that:
+          - check_run.stdout is search('changed=[1-9]')
+          - check_run.stdout is search('rgw_keystone_admin_password')
+          - check_run.stdout is search('osd.3 osd_mclock_max_capacity_iops_ssd')
+          - checks_only_run.stdout is search('changed=[1-9]')
+          - checks_only_run.stdout is search('kernel_security')
+          - modules_only_run.stdout is search('changed=[1-9]')
+          - modules_only_run.stdout is search('prometheus')
+          - "'S3CRET-XYZ' not in check_run.stdout ~ check_run.stderr"
+          - "'PLAIN-SECRET' not in check_run.stdout ~ check_run.stderr ~ real_run.stdout ~ real_run.stderr"
+          - "'S3CRET-XYZ' not in real_run.stdout ~ real_run.stderr"
+          - "'FAIL-ME' not in fail_run.stdout ~ fail_run.stderr"
+        fail_msg: secret leaked or check mode did not report changes

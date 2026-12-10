@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  role_name: auditd
+  author: Piri Cloud
+  description: Install auditd, record every command run by logged-in users and forward audit records to the journal
+  license: Apache-2.0
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+  galaxy_tags:
+    - auditd
+    - audit
+    - security
+    - compliance
+dependencies: []

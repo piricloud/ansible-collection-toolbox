@@ -1,0 +1,82 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read fake cluster state
+      ansible.builtin.set_fact:
+        state: "{{ lookup('ansible.builtin.file', fake_ceph_dir ~ '/state.json') | from_json }}"
+      no_log: true
+
+    - name: Settings were applied, overrides win
+      ansible.builtin.assert:
+        that:
+          - state.config.global.mon_max_pg_per_osd == "400"
+          - state.config.global.osd_pool_default_size == "3"
+          - state.config['client.rgw'].rgw_keystone_implicit_tenants == "true"
+          - state.config['client.rgw'].rgw_keystone_accepted_roles == "admin, member, _member_"
+          - state.config['client.rgw'].rgw_keystone_api_version == "3"
+          - state.config['client.rgw'].rgw_keystone_admin_password == "S3CRET-XYZ"
+        quiet: true
+      no_log: true
+
+    - name: Exclusive entry removed the option from other sections
+      ansible.builtin.assert:
+        that:
+          - state.config.global.osd_mclock_max_capacity_iops_ssd == "80000"
+          - "'osd.7' not in state.config"
+
+    - name: Undeclared options were left alone
+      ansible.builtin.assert:
+        that: state.config.osd.osd_max_backfills == "2"
+
+    - name: Config-checks match the declared state
+      ansible.builtin.assert:
+        that:
+          - state.checks.kernel_security == "disabled"
+          - state.checks.public_network == "disabled"
+          - state.checks.osd_mtu_size == "enabled"
+
+    - name: Mgr modules match the declared state, overrides win
+      ansible.builtin.assert:
+        that:
+          - "'prometheus' in state.modules.enabled"
+          - "'rgw' not in state.modules.enabled"
+          - "'cephadm' in state.modules.enabled"
+          - "'restful' in state.modules.enabled"
+
+    - name: Run the role once more to capture the drift report
+      ansible.builtin.include_role:
+        name: piricloud.toolbox.ceph_config
+
+    - name: Drift lists undeclared options but not auto-managed ones
+      ansible.builtin.assert:
+        that:
+          - "'osd osd_max_backfills' in ceph_config_drift"
+          - "'mgr mgr/balancer/mode' in ceph_config_drift"
+          - "'mgr mgr/cephadm/migration_current' not in ceph_config_drift"
+          - "'mgr mgr/dashboard/RGW_API_ACCESS_KEY' not in ceph_config_drift"
+          - "'osd/host:node1 osd_memory_target' not in ceph_config_drift"
+          - "'osd.7 osd_mclock_max_capacity_iops_ssd' not in ceph_config_drift"
+          - "'global public_network' not in ceph_config_drift"
+          - "'global cluster_network' not in ceph_config_drift"
+
+    - name: Module drift lists undeclared enabled modules, not always-on ones
+      ansible.builtin.assert:
+        that:
+          - ceph_config_mgr_modules_drift == ['dashboard', 'restful']
+
+    - name: Read fake CLI call log
+      ansible.builtin.set_fact:
+        calls: "{{ lookup('ansible.builtin.file', fake_ceph_dir ~ '/calls.log') }}"
+      no_log: true
+
+    - name: No restart without opt-in
+      ansible.builtin.assert:
+        that: "'orch restart' not in calls"
+
+    - name: Null override neither sets nor removes the option
+      ansible.builtin.assert:
+        that:
+          - "'osd_max_backfills' not in calls"
+          - state.config.osd.osd_max_backfills == "2"

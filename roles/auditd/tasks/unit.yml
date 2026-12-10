@@ -1,0 +1,39 @@
+---
+- name: Create the auditd unit drop-in directory
+  ansible.builtin.file:
+    path: "{{ auditd_systemd_dropin_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Write the enabled auditd unit drop-ins
+  ansible.builtin.copy:
+    dest: "{{ auditd_systemd_dropin_dir }}/{{ item.name }}"
+    content: |
+      # {{ auditd_marker }}
+      {{ item.content }}
+    mode: "0644"
+  when: item.enabled | bool
+  loop: "{{ auditd_unit_dropins }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: auditd_dropins_written
+
+- name: Remove disabled auditd unit drop-ins
+  ansible.builtin.file:
+    path: "{{ auditd_systemd_dropin_dir }}/{{ item.name }}"
+    state: absent
+  when: not item.enabled | bool
+  loop: "{{ auditd_unit_dropins }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: auditd_dropins_removed
+
+- name: Reload systemd units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when:
+    - auditd_manage_service | bool
+    - auditd_dropins_written is changed or auditd_dropins_removed is changed
+  # Unit settings apply when the unit starts: restart a running auditd.
+  notify: Restart auditd
+  changed_when: true

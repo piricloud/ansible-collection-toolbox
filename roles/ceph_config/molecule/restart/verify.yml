@@ -1,0 +1,32 @@
+---
+- name: Verify restarts
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read fake CLI call log
+      ansible.builtin.set_fact:
+        calls: "{{ lookup('ansible.builtin.file', fake_ceph_dir ~ '/calls.log').splitlines() }}"
+
+    - name: Only the affected service restarted, exactly once over converge + idempotence
+      ansible.builtin.assert:
+        that:
+          - calls | select('equalto', 'orch restart rgw.default') | list | length == 1
+          - calls | select('search', 'orch restart mds') | list | length == 0
+        fail_msg: "{{ calls | to_json }}"
+
+    - name: Forced restart on an unchanged cluster
+      ansible.builtin.include_role:
+        name: piricloud.toolbox.ceph_config
+      vars:
+        ceph_config_restart_force: true
+
+    - name: Read call log after forced restart
+      ansible.builtin.set_fact:
+        calls_forced: "{{ lookup('ansible.builtin.file', fake_ceph_dir ~ '/calls.log').splitlines() }}"
+
+    - name: Forced restart hits mapped services of declared sections only
+      ansible.builtin.assert:
+        that:
+          - calls_forced | select('equalto', 'orch restart rgw.default') | list | length == 2
+          - calls_forced | select('search', 'orch restart mds') | list | length == 0
+        fail_msg: "{{ calls_forced | to_json }}"

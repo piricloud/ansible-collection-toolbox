@@ -1,0 +1,32 @@
+---
+- name: Prepare a fake audit installation
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Create configuration directories
+      ansible.builtin.file:
+        path: "{{ fake_root }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - etc/audit/rules.d
+        - etc/audit/plugins.d
+        - etc/systemd/system/auditd.service.d
+        - etc/ssh/sshd_config.d
+
+    # Excerpt of the stock Ubuntu 24.04 auditd.conf (commented and active options).
+    - name: Write a stock auditd.conf
+      ansible.builtin.copy:
+        dest: "{{ fake_root }}/etc/audit/auditd.conf"
+        content: |
+          #
+          # This file controls the configuration of the audit daemon
+          #
+          local_events = yes
+          log_format = ENRICHED
+          max_log_file = 8
+          num_logs = 5
+          max_log_file_action = ROTATE
+          disk_full_action = SUSPEND
+          ##name = mydomain
+        mode: "0640"

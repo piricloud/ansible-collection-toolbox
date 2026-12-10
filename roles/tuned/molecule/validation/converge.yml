@@ -1,0 +1,45 @@
+---
+- name: Converge with invalid input
+  hosts: all
+  gather_facts: false
+  vars:
+    cases:
+      cycle:
+        tuned_profiles:
+          piri-a: {include: piri-b}
+          piri-b: {include: piri-a}
+      missing_include:
+        tuned_profiles:
+          piri-a: {include: no-such-profile}
+      bootloader:
+        tuned_profiles:
+          piri-a: {include: throughput-performance, sections: {bootloader: {cmdline: quiet}}}
+      clash:
+        tuned_profiles:
+          throughput-performance: {summary: shadow}
+      bad_name:
+        tuned_profiles:
+          piri a: {include: throughput-performance}
+      bad_shape:
+        tuned_profiles:
+          piri-a: {include: throughput-performance, sections: {sysctl: 5}}
+      unknown_selected:
+        tuned_profiles:
+          piri-a: {include: throughput-performance}
+        tuned_profile: piri-nope
+      bad_group_entry:
+        tuned_profiles: {}
+        tuned_group_profiles:
+          - {group: compute}
+  tasks:
+    - name: Run each invalid case and record the error
+      ansible.builtin.include_tasks: run_case.yml
+      loop: "{{ cases | dict2items }}"
+      loop_control:
+        loop_var: case
+
+    - name: Save case results
+      ansible.builtin.copy:
+        dest: "{{ fake_root }}/results.json"
+        content: "{{ case_results | to_json }}"
+        mode: "0600"

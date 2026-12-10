@@ -1,0 +1,20 @@
+---
+- name: Compute pending config-check changes
+  ansible.builtin.set_fact:
+    ceph_config_checks_pending: "{{ ceph_config_checks | piricloud.toolbox.ceph_config_checks_pending(ceph_config_checks_current) }}"
+
+- name: Pending cephadm config-check changes
+  ansible.builtin.debug:
+    msg: >-
+      {{ ceph_config_checks_pending | map(attribute='name')
+         | zip(ceph_config_checks_pending | map(attribute='status')) | map('join', ' -> ') | list }}
+  changed_when: ceph_config_checks_pending | length > 0
+
+- name: Enable or disable config-checks
+  ansible.builtin.command:
+    argv: "{{ ceph_config_cli | split + ['cephadm', 'config-check', item.action, item.name] }}"
+  loop: "{{ ceph_config_checks_pending }}"
+  loop_control:
+    label: "{{ item.name }}={{ item.status }}"
+  changed_when: true
+  when: not ansible_check_mode

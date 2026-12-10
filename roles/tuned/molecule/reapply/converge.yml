@@ -1,0 +1,59 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: First run
+      ansible.builtin.include_role:
+        name: piricloud.toolbox.tuned
+
+    - name: Mark the call log
+      ansible.builtin.shell: echo "--- changed piri-storage" >> {{ fake_root | quote }}/calls.log
+      changed_when: true
+
+    - name: Change a profile outside the selected chain (no reapply expected)
+      ansible.builtin.include_role:
+        name: piricloud.toolbox.tuned
+      vars:
+        tuned_profiles_overrides:
+          piri-storage: {sections: {sysctl: {vm.dirty_ratio: 20}}}
+
+    - name: Mark the call log
+      ansible.builtin.shell: echo "--- changed piri-base" >> {{ fake_root | quote }}/calls.log
+      changed_when: true
+
+    - name: Change the parent of the selected profile (reapply expected)
+      ansible.builtin.include_role:
+        name: piricloud.toolbox.tuned
+      vars:
+        tuned_profiles_overrides:
+          piri-storage: {sections: {sysctl: {vm.dirty_ratio: 20}}}
+          piri-base: {sections: {sysctl: {vm.swappiness: 1}}}
+
+    - name: Mark the call log
+      ansible.builtin.shell: echo "--- check mode" >> {{ fake_root | quote }}/calls.log
+      changed_when: true
+
+    - name: Pin a stock profile on the host in check mode (nothing applied)
+      ansible.builtin.include_role:
+        name: piricloud.toolbox.tuned
+        apply:
+          check_mode: true
+      vars:
+        tuned_profile: virtual-host
+        tuned_profiles_overrides:
+          piri-storage: {sections: {sysctl: {vm.dirty_ratio: 20}}}
+          piri-base: {sections: {sysctl: {vm.swappiness: 1}}}
+
+    - name: Mark the call log
+      ansible.builtin.shell: echo "--- pinned" >> {{ fake_root | quote }}/calls.log
+      changed_when: true
+
+    - name: Pin a stock profile on the host
+      ansible.builtin.include_role:
+        name: piricloud.toolbox.tuned
+      vars:
+        tuned_profile: virtual-host
+        tuned_profiles_overrides:
+          piri-storage: {sections: {sysctl: {vm.dirty_ratio: 20}}}
+          piri-base: {sections: {sysctl: {vm.swappiness: 1}}}

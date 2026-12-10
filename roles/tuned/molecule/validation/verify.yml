@@ -1,0 +1,35 @@
+---
+- name: Verify input validation
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Load case results
+      ansible.builtin.set_fact:
+        r: "{{ lookup('ansible.builtin.file', fake_root ~ '/results.json') | from_json }}"
+        calls: "{{ lookup('ansible.builtin.file', fake_root ~ '/calls.log') }}"
+
+    - name: Find custom profiles
+      ansible.builtin.find:
+        paths: "{{ tuned_profiles_dir }}"
+        file_type: directory
+      register: dirs
+
+    - name: Every invalid case failed with a clear message
+      ansible.builtin.assert:
+        that:
+          - "'piri-a -> piri-b -> piri-a' in r.cycle"
+          - "'unknown include(s): no-such-profile' in r.missing_include"
+          - "'piri-a use the bootloader plugin' in r.bootloader"
+          - "'named like a stock profile: throughput-performance' in r.clash"
+          - "'Invalid profile name(s): piri a' in r.bad_name"
+          - "'piri-a' in r.bad_shape and 'sections' in r.bad_shape"
+          - "'piri-nope' in r.unknown_selected and 'is unknown' in r.unknown_selected"
+          # rejected by meta/argument_specs.yml before the role's own check
+          - "'profile' in r.bad_group_entry and 'tuned_group_profiles' in r.bad_group_entry"
+        fail_msg: "{{ r | to_json }}"
+
+    - name: Nothing was changed by invalid runs
+      ansible.builtin.assert:
+        that:
+          - calls is not search('(?m)^profile ')
+          - dirs.files | map(attribute='path') | map('basename') | sort == ['local-custom', 'piri-old']

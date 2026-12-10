@@ -1,0 +1,13 @@
+---
+all:
+  hosts:
+    instance:
+      ansible_connection: local
+      ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  vars:
+    fake_root: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/root"
+    auto_upgrades_install: false
+    auto_upgrades_manage_service: false
+    auto_upgrades_apt_conf_dir: "{{ fake_root }}/etc/apt/apt.conf.d"
+    auto_upgrades_needrestart_conf_dir: "{{ fake_root }}/etc/needrestart/conf.d"
+    auto_upgrades_needrestart_main_conf: "{{ fake_root }}/etc/needrestart/needrestart.conf"

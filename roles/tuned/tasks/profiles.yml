@@ -1,0 +1,25 @@
+---
+- name: Create profile directories
+  ansible.builtin.file:
+    path: "{{ tuned_profiles_dir_effective }}/{{ tuned_item }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ tuned_effective_profiles.keys() | list }}"
+  loop_control:
+    loop_var: tuned_item
+
+- name: Write profiles
+  ansible.builtin.template:
+    src: tuned.conf.j2
+    dest: "{{ tuned_profiles_dir_effective }}/{{ tuned_item.key }}/tuned.conf"
+    mode: "0644"
+  loop: "{{ tuned_effective_profiles | dict2items }}"
+  loop_control:
+    loop_var: tuned_item
+    label: "{{ tuned_item.key }}"
+  register: tuned_profile_files
+
+- name: Collect changed profiles
+  ansible.builtin.set_fact:
+    tuned_changed_profiles: >-
+      {{ tuned_profile_files.results | selectattr('changed') | map(attribute='tuned_item.key') | list }}

@@ -1,0 +1,50 @@
+---
+- name: Read the active profile
+  ansible.builtin.command:
+    argv: "{{ tuned_adm_cli | split + ['active'] }}"
+  register: tuned_active_raw
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Read the profile selection mode
+  ansible.builtin.command:
+    argv: "{{ tuned_adm_cli | split + ['profile_mode'] }}"
+  register: tuned_mode_raw
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Decide whether to (re)apply the profile
+  ansible.builtin.set_fact:
+    tuned_active_profile: "{{ tuned_active_raw.stdout | regex_search('Current active profile: (.+)', '\\1') | default([''], true) | first | trim }}"
+    tuned_profile_mode: "{{ tuned_mode_raw.stdout | regex_search('Profile selection mode: (\\S+)', '\\1') | default([''], true) | first }}"
+    # Custom profiles the selected one is built from; a change to any of them needs a reapply.
+    tuned_selected_chain: "{{ tuned_chains[tuned_selected_profile].chain if tuned_selected_profile in tuned_chains else [] }}"
+
+- name: Collect the reasons to apply
+  ansible.builtin.set_fact:
+    tuned_activation_reasons: >-
+      {{ ([('active profile is ' ~ (tuned_active_profile or 'none'))] if tuned_active_profile != tuned_selected_profile else [])
+         + ([('selection mode is ' ~ (tuned_profile_mode or 'unknown'))] if tuned_profile_mode != 'manual' else [])
+         + ([('changed: ' ~ (tuned_selected_chain | select('in', tuned_changed_profiles) | join(', ')))]
+            if tuned_selected_chain | select('in', tuned_changed_profiles) | list | length > 0 else []) }}
+
+- name: Report the pending activation
+  ansible.builtin.debug:
+    msg: "Applying {{ tuned_selected_profile }}: {{ tuned_activation_reasons | join('; ') }}"
+  when: tuned_activation_reasons | length > 0
+
+# `tuned-adm profile` also switches TuneD to manual selection mode, so `tuned-adm recommend`
+# can't replace the profile later.
+- name: Apply the profile
+  ansible.builtin.command:
+    argv: "{{ tuned_adm_cli | split + ['profile', tuned_selected_profile] }}"
+  changed_when: true
+  when: tuned_activation_reasons | length > 0
+  register: tuned_apply_result
+
+# True in check mode when the profile would have been applied but wasn't.
+- name: Remember whether an activation is still pending
+  ansible.builtin.set_fact:
+    tuned_activation_pending: "{{ tuned_activation_reasons | length > 0 and tuned_apply_result is skipped }}"

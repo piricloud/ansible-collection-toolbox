@@ -1,0 +1,21 @@
+---
+all:
+  vars:
+    auditd_rules:
+      30-exec:
+        - -a always,exit -F arch=b64 -S execve,execveat -F auid!=unset -k exec
+      40-identity:
+        - -w /etc/passwd -p wa -k identity
+      45-removed:
+        - -w /etc/hosts -p wa -k hosts
+    auditd_rules_overrides:
+      45-removed: []
+      10-first:
+        - -a always,exit -F arch=b64 -S init_module -k modules
+    auditd_control:
+      backlog: 32768
+    auditd_immutable: true
+    auditd_conf:
+      max_log_file: 100
+      name_format: HOSTNAME
+      name: "{{ inventory_hostname }}"

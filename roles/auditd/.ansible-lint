@@ -1,0 +1,7 @@
+---
+profile: production
+kinds:
+  - inventory: "**/molecule/*/vars.yml"
+  - inventory: "**/molecule/resources/inventory.yml"
+mock_roles:
+  - auditd

@@ -1,0 +1,74 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Load results
+      ansible.builtin.set_fact:
+        rules: "{{ lookup('ansible.builtin.file', auditd_rules_dir ~ '/piri.rules') }}"
+        conf: "{{ lookup('ansible.builtin.file', auditd_conf_path) }}"
+        plugin: "{{ lookup('ansible.builtin.file', auditd_plugins_dir ~ '/syslog.conf') }}"
+        dropin: "{{ lookup('ansible.builtin.file', auditd_systemd_dropin_dir ~ '/10-piri-journal.conf') }}"
+        protect_home: "{{ lookup('ansible.builtin.file', auditd_systemd_dropin_dir ~ '/20-piri-protect-home.conf') }}"
+        sshd: "{{ lookup('ansible.builtin.file', auditd_sshd_dropin_path) }}"
+
+    - name: Rules are rendered in block order with control settings
+      ansible.builtin.assert:
+        that:
+          - "'Managed by Ansible (role auditd)' in rules"
+          - rules is search('(?m)^-i$')
+          - rules is search('(?m)^-b 32768$')
+          # merged over the defaults
+          - rules is search('(?m)^-f 1$')
+          - rules is search('(?m)^## 10-first\n-a always,exit -F arch=b64 -S init_module -k modules$')
+          - rules.index('## 10-first') < rules.index('## 30-exec') < rules.index('## 40-identity')
+          - "'/etc/hosts' not in rules"
+          - "'## 45-removed' not in rules"
+          # immutable last
+          - rules is search('-e 2\n?$')
+        fail_msg: "{{ rules }}"
+
+    - name: Options in auditd.conf are set once, others kept
+      ansible.builtin.assert:
+        that:
+          - conf is search('(?m)^max_log_file = 100$')
+          - conf is not search('(?m)^max_log_file = 8$')
+          - conf is search('(?m)^name_format = HOSTNAME$')
+          # commented default replaced in place
+          - conf is search('(?m)^name = instance$')
+          - conf is not search('(?m)^##name')
+          - conf is search('(?m)^num_logs = 5$')
+        fail_msg: "{{ conf }}"
+
+    - name: Plugin, unit drop-in and sshd drop-in are rendered
+      ansible.builtin.assert:
+        that:
+          - plugin is search('(?m)^active = yes$')
+          - plugin is search('(?m)^path = /sbin/audisp-syslog$')
+          - dropin is search('(?m)^LogRateLimitIntervalSec=0$')
+          - protect_home is search('(?m)^ProtectHome=read-only$')
+          - sshd is search('(?m)^LogLevel VERBOSE$')
+
+    - name: Run the role with invalid rule blocks
+      block:
+        - name: Apply rules that set control options
+          ansible.builtin.include_role:
+            name: piricloud.toolbox.auditd
+          vars:
+            auditd_rules:
+              bad:
+                - -e 2
+        - name: Not reached
+          ansible.builtin.set_fact:
+            invalid_accepted: true
+      rescue:
+        - name: Record the rejection
+          ansible.builtin.set_fact:
+            invalid_rejected: "{{ ansible_failed_task.name == 'Check the rule blocks' }}"
+
+    - name: Invalid rule blocks are rejected before any change
+      ansible.builtin.assert:
+        that:
+          - invalid_rejected | default(false)
+          - not invalid_accepted | default(false)
+          - lookup('ansible.builtin.file', auditd_rules_dir ~ '/piri.rules') == rules

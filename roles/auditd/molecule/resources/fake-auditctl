@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Fake auditctl for the molecule tests: -s prints a status, -l lists the rules of
+FAKE_AUDIT_RULES the way auditctl does (syscall rules end with -F key=<name>)."""
+import os
+import re
+import sys
+
+if sys.argv[1:] == ["-s"]:
+    print("enabled 1\nfailure 1\npid 1\nbacklog_limit 16384\nlost 0\nbacklog 0")
+elif sys.argv[1:] == ["-l"]:
+    with open(os.environ["FAKE_AUDIT_RULES"], encoding="utf-8") as rules:
+        for line in rules:
+            line = line.strip()
+            if line.startswith("-a "):
+                print(re.sub(r" -k (\S+)$", r" -F key=\1", line))
+            elif line.startswith("-w "):
+                print(line)
+else:
+    sys.exit(f"fake-auditctl: unsupported arguments {sys.argv[1:]}")

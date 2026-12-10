@@ -1,0 +1,39 @@
+---
+all:
+  vars:
+    ansible_connection: local
+    ceph_config_admin_checks: true
+    ceph_config_apt_repo_regex: 'download\.ceph\.com/debian-tentacle'
+    # orch hostname "admin-host" is the inventory host "instance"
+    ceph_config_admin_node_aliases:
+      admin-host: instance
+    fake_ceph_initial_state:
+      config: {}
+      checks: {}
+      versions: ["20.2.4"]
+      hosts:
+        - {hostname: admin-host, addr: 127.0.0.1, labels: [_admin, mon]}
+        - {hostname: node-good, addr: 127.0.0.1, labels: [_admin]}
+        - {hostname: node-missing, addr: 127.0.0.1, labels: [_admin]}
+        - {hostname: node-drift, addr: 127.0.0.1, labels: [_admin, osd]}
+        - {hostname: node-osd-only, addr: 127.0.0.1, labels: [osd]}
+      nodes:
+        instance: &good
+          installed: {cephadm: 20.2.4-1noble, ceph-common: 20.2.4-1noble}
+          offers:
+            cephadm: [[20.2.4-1noble, "https://download.ceph.com/debian-tentacle"]]
+            ceph-common: [[20.2.4-1noble, "https://download.ceph.com/debian-tentacle"]]
+          binaries: [ceph, cephadm]
+        node-good: *good
+        node-missing:
+          installed: {}
+          offers:
+            cephadm: [[19.2.3-0ubuntu0.24.04.3, "http://archive.ubuntu.com/ubuntu"]]
+            ceph-common: [[19.2.3-0ubuntu0.24.04.3, "http://archive.ubuntu.com/ubuntu"]]
+          binaries: []
+        node-drift:
+          installed: {cephadm: 20.2.5-1noble, ceph-common: 20.2.4-1noble}
+          offers:
+            cephadm: [[20.2.5-1noble, "https://download.ceph.com/debian-tentacle"]]
+            ceph-common: [[19.2.3-0ubuntu0.24.04.3, "http://archive.ubuntu.com/ubuntu"]]
+          binaries: [ceph]

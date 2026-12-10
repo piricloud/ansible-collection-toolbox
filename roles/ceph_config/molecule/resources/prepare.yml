@@ -1,0 +1,16 @@
+---
+- name: Prepare fake Ceph state
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Write initial fake cluster state
+      ansible.builtin.copy:
+        dest: "{{ fake_ceph_dir }}/state.json"
+        content: "{{ fake_ceph_initial_state | to_nice_json }}"
+        mode: "0600"
+
+    - name: Reset fake CLI call log
+      ansible.builtin.copy:
+        dest: "{{ fake_ceph_dir }}/calls.log"
+        content: ""
+        mode: "0600"

@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Minimal tuned-adm stand-in for the molecule tests.
+
+State (active profile, selection mode, verify result) lives in $FAKE_TUNED_STATE (JSON);
+every call is appended to $FAKE_TUNED_LOG. Profiles are looked up as <dir>/<name>/tuned.conf
+in the colon-separated $FAKE_TUNED_DIRS.
+"""
+import json
+import os
+import sys
+
+state_path = os.environ["FAKE_TUNED_STATE"]
+dirs = os.environ["FAKE_TUNED_DIRS"].split(":")
+args = sys.argv[1:]
+
+with open(os.environ["FAKE_TUNED_LOG"], "a", encoding="utf-8") as log:
+    log.write(" ".join(args) + "\n")
+with open(state_path, encoding="utf-8") as f:
+    state = json.load(f)
+
+
+def save():
+    with open(state_path, "w", encoding="utf-8") as f:
+        json.dump(state, f)
+
+
+cmd = args[0] if args else ""
+if cmd == "active":
+    if state.get("active"):
+        print(f"Current active profile: {state['active']}")
+        sys.exit(0)
+    print("No current active profile.")
+    sys.exit(1)
+elif cmd == "profile_mode":
+    print(f"Profile selection mode: {state.get('mode', 'auto')}")
+elif cmd == "profile" and len(args) == 2:
+    if not any(os.path.isfile(os.path.join(d, args[1], "tuned.conf")) for d in dirs):
+        print(f"Requested profile '{args[1]}' doesn't exist.", file=sys.stderr)
+        sys.exit(1)
+    state.update(active=args[1], mode="manual")
+    save()
+elif cmd == "verify":
+    if state.get("verify_ok", True):
+        print("Verification succeeded, current system settings match the preset profile.")
+        sys.exit(0)
+    print("Verification failed, current system settings differ from the preset profile.")
+    sys.exit(1)
+else:
+    print(f"fake-tuned-adm: unsupported arguments: {args}", file=sys.stderr)
+    sys.exit(2)

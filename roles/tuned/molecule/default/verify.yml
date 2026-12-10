@@ -1,0 +1,53 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Load results
+      ansible.builtin.set_fact:
+        compute_conf: "{{ lookup('ansible.builtin.file', tuned_profiles_dir ~ '/piri-compute/tuned.conf') }}"
+        base_conf: "{{ lookup('ansible.builtin.file', tuned_profiles_dir ~ '/piri-base/tuned.conf') }}"
+        storage_conf: "{{ lookup('ansible.builtin.file', tuned_profiles_dir ~ '/piri-storage/tuned.conf') }}"
+        main_conf: "{{ lookup('ansible.builtin.file', tuned_main_conf_path) }}"
+        state: "{{ lookup('ansible.builtin.file', fake_root ~ '/state.json') | from_json }}"
+        calls: "{{ lookup('ansible.builtin.file', fake_root ~ '/calls.log').splitlines() }}"
+
+    - name: Find remaining custom profiles
+      ansible.builtin.find:
+        paths: "{{ tuned_profiles_dir }}"
+        file_type: directory
+      register: dirs
+
+    - name: Profiles are rendered
+      ansible.builtin.assert:
+        that:
+          - "'Managed by Ansible (role tuned)' in compute_conf"
+          - "compute_conf is search('(?m)^\\[main\\]\\nsummary=Test compute\\ninclude=piri-base$')"
+          - "compute_conf is search('(?m)^\\[cpu\\]\\ngovernor=performance$')"
+          - "compute_conf is search('(?m)^kernel.numa_balancing=false$')"
+          - "base_conf is search('(?m)^include=throughput-performance$')"
+          - "base_conf is search('(?m)^vm.swappiness=5$')"
+          # summary defaults to the profile name
+          - "storage_conf is search('(?m)^summary=piri-storage$')"
+        fail_msg: "{{ compute_conf }}"
+
+    - name: Stale managed profile removed, unmanaged profile kept
+      ansible.builtin.assert:
+        that: dirs.files | map(attribute='path') | map('basename') | sort == ['local-custom', 'piri-base', 'piri-compute', 'piri-storage']
+
+    - name: Options in tuned-main.conf set once, booleans as 0/1
+      ansible.builtin.assert:
+        that:
+          - main_conf is search('(?m)^dynamic_tuning = 0$')
+          - main_conf is search('(?m)^log_file_count = 3$')
+          - main_conf is not search('#log_file_count')
+          - main_conf.splitlines() | select('match', 'dynamic_tuning') | list | length == 1
+          - main_conf is search('(?m)^reapply_sysctl = 1$')
+
+    - name: Group-selected profile applied once (idempotence run didn't reapply), then verified
+      ansible.builtin.assert:
+        that:
+          - state.active == 'piri-compute'
+          - calls | select('equalto', 'profile piri-compute') | list | length == 1
+          - "'verify --ignore-missing' in calls"
+        fail_msg: "{{ calls }}"

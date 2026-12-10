@@ -1,0 +1,15 @@
+---
+all:
+  vars:
+    fake_ceph_initial_state:
+      config:
+        client.rgw:
+          rgw_trust_forwarded_https: "false"
+      checks: {}
+    ceph_config_settings:
+      - {who: client.rgw, option: rgw_trust_forwarded_https, value: true}
+      - {who: global, option: mon_max_pg_per_osd, value: 300}
+    ceph_config_restart: true
+    ceph_config_restart_map:
+      - {who_regex: '^client\.rgw', service: rgw.default}
+      - {who_regex: '^mds', service: mds.cephfs}

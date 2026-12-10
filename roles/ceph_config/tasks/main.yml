@@ -1,0 +1,71 @@
+---
+# Validation errors name only who/option, never values, so this task can log.
+- name: Validate declared settings
+  ansible.builtin.assert:
+    that: ceph_config_settings | piricloud.toolbox.ceph_config_merge(ceph_config_settings_overrides) | length >= 0
+    quiet: true
+
+- name: Merge declared settings
+  ansible.builtin.set_fact:
+    ceph_config_effective_settings: "{{ ceph_config_settings | piricloud.toolbox.ceph_config_merge(ceph_config_settings_overrides) }}"
+  no_log: true
+
+- name: Read the options known to the cluster
+  ansible.builtin.command:
+    argv: "{{ ceph_config_cli | split + ['config', 'ls', '--format', 'json'] }}"
+  register: ceph_config_known_options
+  changed_when: false
+  check_mode: false
+  when: ceph_config_effective_settings | length > 0
+
+- name: Fail on options the cluster doesn't know (e.g. removed in this Ceph release)
+  ansible.builtin.assert:
+    that: ceph_config_unknown | length == 0
+    fail_msg: "Unknown config option(s) for this cluster: {{ ceph_config_unknown | join(', ') }}"
+    quiet: true
+  vars:
+    ceph_config_unknown: "{{ ceph_config_effective_settings | piricloud.toolbox.ceph_config_unknown_options(ceph_config_known_options.stdout | from_json) }}"
+  when: ceph_config_effective_settings | length > 0
+
+- name: Merge declared mgr modules
+  ansible.builtin.set_fact:
+    ceph_config_effective_mgr_modules: "{{ ceph_config_mgr_modules | combine(ceph_config_mgr_modules_overrides) }}"
+
+- name: Read and validate cephadm config-checks
+  ansible.builtin.include_tasks: checks_read.yml
+  when: ceph_config_checks | length > 0
+
+- name: Read and validate mgr modules
+  ansible.builtin.include_tasks: modules_read.yml
+  when: ceph_config_effective_mgr_modules | length > 0
+
+- name: Read the cluster config database
+  ansible.builtin.command:
+    argv: "{{ ceph_config_cli | split + ['config', 'dump', '--format', 'json'] }}"
+  register: ceph_config_dump
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Manage config options
+  ansible.builtin.include_tasks: settings.yml
+
+- name: Manage cephadm config-checks
+  ansible.builtin.include_tasks: checks.yml
+  when: ceph_config_checks | length > 0
+
+- name: Manage mgr modules
+  ansible.builtin.include_tasks: modules.yml
+  when: ceph_config_effective_mgr_modules | length > 0
+
+- name: Report drift
+  ansible.builtin.include_tasks: drift.yml
+  when: ceph_config_report_drift | bool
+
+- name: Restart affected services
+  ansible.builtin.include_tasks: restart.yml
+  when: ceph_config_restart_map | length > 0
+
+- name: Discover admin nodes for the admin node checks
+  ansible.builtin.include_tasks: admin_discover.yml
+  when: ceph_config_admin_checks | bool

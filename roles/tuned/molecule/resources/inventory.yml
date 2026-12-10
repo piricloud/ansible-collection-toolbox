@@ -1,0 +1,16 @@
+---
+all:
+  children:
+    compute:
+      hosts:
+        instance:
+          ansible_connection: local
+          ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  vars:
+    fake_root: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/root"
+    tuned_install: false
+    tuned_manage_service: false
+    tuned_adm_cli: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/molecule/resources/fake-tuned-adm"
+    tuned_profiles_dir: "{{ fake_root }}/etc/tuned/profiles"
+    tuned_system_profile_dirs: ["{{ fake_root }}/usr/lib/tuned/profiles"]
+    tuned_main_conf_path: "{{ fake_root }}/etc/tuned/tuned-main.conf"

@@ -1,0 +1,10 @@
+---
+- name: Destroy fake Ceph state
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Remove fake cluster state and call log
+      ansible.builtin.file:
+        path: "{{ fake_ceph_dir }}/{{ item }}"
+        state: absent
+      loop: [state.json, calls.log, results.json]

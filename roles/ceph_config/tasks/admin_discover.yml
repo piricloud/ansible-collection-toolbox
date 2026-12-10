@@ -1,0 +1,26 @@
+---
+- name: Read the cluster's Ceph versions
+  ansible.builtin.command:
+    argv: "{{ ceph_config_cli | split + ['versions', '--format', 'json'] }}"
+  register: ceph_config_versions
+  changed_when: false
+  check_mode: false
+
+- name: Read admin-labelled hosts
+  ansible.builtin.command:
+    argv: "{{ ceph_config_cli | split + ['orch', 'host', 'ls', '--label', ceph_config_admin_label, '--format', 'json'] }}"
+  register: ceph_config_admin_hosts
+  changed_when: false
+  check_mode: false
+
+- name: Add admin nodes to the in-memory group
+  ansible.builtin.add_host:
+    name: "{{ item.name }}"
+    groups: "{{ ceph_config_admin_group }}"
+    # Hosts already in the inventory keep their own connection settings.
+    ansible_host: "{{ omit if item.name in groups['all'] else item.addr }}"
+    ceph_config_cluster_versions: "{{ ceph_config_versions.stdout | from_json | piricloud.toolbox.ceph_config_cluster_versions }}"
+  loop: "{{ ceph_config_admin_hosts.stdout | from_json | piricloud.toolbox.ceph_config_admin_nodes(ceph_config_admin_node_aliases) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: false

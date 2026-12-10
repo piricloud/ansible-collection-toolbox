@@ -1,0 +1,27 @@
+---
+- name: Find profiles written by this role
+  ansible.builtin.find:
+    paths: "{{ tuned_profiles_dir_effective }}"
+    patterns: tuned.conf
+    recurse: true
+    depth: 2
+    contains: ".*{{ tuned_marker | regex_escape }}"
+  register: tuned_managed_files
+  check_mode: false
+
+- name: Remove undeclared profiles
+  ansible.builtin.file:
+    path: "{{ tuned_item }}"
+    state: absent
+  loop: >-
+    {{ tuned_managed_files.files | map(attribute='path') | map('dirname') | unique
+       | reject('in', tuned_keep | map('regex_replace', '^', tuned_profiles_dir_effective ~ '/') | list)
+       | list }}
+  loop_control:
+    loop_var: tuned_item
+  vars:
+    # Declared profiles plus the one in use: the selected profile, or the active one when
+    # nothing is selected for this host.
+    tuned_keep: >-
+      {{ tuned_effective_profiles.keys() | list
+         + [tuned_selected_profile if tuned_selected_profile | length > 0 else tuned_active_profile | default('')] }}

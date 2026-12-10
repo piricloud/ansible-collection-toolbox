@@ -1,0 +1,18 @@
+---
+- name: Run case {{ case.key }}
+  block:
+    - name: Apply role with case {{ case.key }}
+      ansible.builtin.include_role:
+        name: piricloud.toolbox.tuned
+      vars:
+        tuned_profiles: "{{ case.value.tuned_profiles }}"
+        tuned_profile: "{{ case.value.tuned_profile | default('') }}"
+        tuned_group_profiles: "{{ case.value.tuned_group_profiles | default([]) }}"
+
+    - name: Record unexpected success
+      ansible.builtin.set_fact:
+        case_results: "{{ case_results | default({}) | combine({case.key: 'no error'}) }}"
+  rescue:
+    - name: Record error message
+      ansible.builtin.set_fact:
+        case_results: "{{ case_results | default({}) | combine({case.key: ansible_failed_result.msg | default('') | string}) }}"

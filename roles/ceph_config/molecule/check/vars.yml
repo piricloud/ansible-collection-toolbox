@@ -1,0 +1,27 @@
+---
+all:
+  vars:
+    fake_ceph_initial_state:
+      config:
+        global:
+          mon_max_pg_per_osd: "250"
+        osd.3:
+          osd_mclock_max_capacity_iops_ssd: "41000.000000"
+      modules:
+        always_on: [balancer, crash]
+        enabled: [cephadm, dashboard, restful]
+        disabled:
+          prometheus: {can_run: true, error_string: ""}
+          rgw: {can_run: true, error_string: ""}
+          rook: {can_run: false, error_string: "kubernetes not installed"}
+      checks:
+        kernel_security: enabled
+    ceph_config_settings:
+      - {who: global, option: mon_max_pg_per_osd, value: 300}
+      - {who: client.rgw, option: rgw_keystone_admin_password, value: "{{ secret_value | default('S3CRET-XYZ') }}", secret: true}
+      - {who: client.rgw, option: rgw_keystone_barbican_password, value: PLAIN-SECRET}
+      - {who: global, option: osd_mclock_max_capacity_iops_ssd, value: 80000, exclusive: true}
+    ceph_config_checks:
+      kernel_security: false
+    ceph_config_mgr_modules:
+      prometheus: true

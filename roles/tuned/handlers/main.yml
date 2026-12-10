@@ -1,0 +1,7 @@
+---
+# A restart reloads tuned-main.conf and re-applies the active profile.
+- name: Restart tuned
+  ansible.builtin.systemd_service:
+    name: "{{ tuned_service_name }}"
+    state: restarted
+  when: tuned_manage_service | bool

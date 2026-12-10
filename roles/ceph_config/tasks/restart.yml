@@ -1,0 +1,24 @@
+---
+- name: Find services affected by changed options
+  ansible.builtin.set_fact:
+    ceph_config_restart_services: >-
+      {{ ((ceph_config_effective_settings | map(attribute='who') | unique | list)
+          if (ceph_config_restart_force | bool) else ceph_config_changed_whos)
+         | piricloud.toolbox.ceph_config_restarts(ceph_config_restart_map) }}
+
+- name: Services needing a restart to pick up changes
+  ansible.builtin.debug:
+    msg: >-
+      {{ ceph_config_restart_services }}
+      {{ '' if (ceph_config_restart | bool or ceph_config_restart_force | bool)
+         else '(not restarted: rerun with -e ceph_config_restart_force=true, or run ceph orch restart <service>)' }}
+  when: ceph_config_restart_services | length > 0
+
+- name: Restart affected services
+  ansible.builtin.command:
+    argv: "{{ ceph_config_cli | split + ['orch', 'restart', item] }}"
+  loop: "{{ ceph_config_restart_services }}"
+  changed_when: true
+  when:
+    - ceph_config_restart | bool or ceph_config_restart_force | bool
+    - not ansible_check_mode

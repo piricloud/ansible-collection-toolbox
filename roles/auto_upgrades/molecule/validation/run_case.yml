@@ -1,0 +1,22 @@
+---
+- name: Run case {{ case.key }}
+  block:
+    - name: Apply role with case {{ case.key }}
+      ansible.builtin.include_role:
+        name: piricloud.toolbox.auto_upgrades
+      vars:
+        auto_upgrades_needrestart_restart: "{{ case.value.auto_upgrades_needrestart_restart | default('l') }}"
+        auto_upgrades_unattended_options: "{{ case.value.auto_upgrades_unattended_options | default({}) }}"
+        auto_upgrades_package_blacklist: "{{ case.value.auto_upgrades_package_blacklist | default([]) }}"
+        auto_upgrades_allowed_origins: "{{ case.value.auto_upgrades_allowed_origins | default(['${distro_id}:${distro_codename}-security']) }}"
+        auto_upgrades_needrestart_never_restart: "{{ case.value.auto_upgrades_needrestart_never_restart | default([]) }}"
+
+    - name: Record unexpected success
+      ansible.builtin.set_fact:
+        case_results: "{{ case_results | default({}) | combine({case.key: 'no error'}) }}"
+  rescue:
+    - name: Record error message
+      ansible.builtin.set_fact:
+        case_results: >-
+          {{ case_results | default({}) | combine({case.key: (ansible_failed_task.name ~ ': '
+             ~ (ansible_failed_result.msg | default('') | string))}) }}

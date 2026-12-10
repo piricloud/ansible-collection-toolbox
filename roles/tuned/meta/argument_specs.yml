@@ -1,0 +1,111 @@
+---
+argument_specs:
+  main:
+    short_description: Install TuneD, manage custom profiles and select one per host
+    description:
+      - Writes custom TuneD profiles that include a stock (or another custom) profile, removes
+        profiles it wrote earlier that are no longer declared, and activates one profile per host.
+      - Profile selection order is tuned_profile, then the first matching entry of
+        tuned_group_profiles, then tuned_default_profile. Supports check mode.
+    options:
+      tuned_install:
+        type: bool
+        default: true
+        description: Install the packages and detect the profile directory from the TuneD version.
+      tuned_packages:
+        type: list
+        elements: str
+        default: [tuned]
+        description: Packages to install; the first one is the TuneD package checked for its version.
+      tuned_package_state:
+        type: str
+        default: present
+        choices: [present, latest]
+        description: Package state.
+      tuned_manage_service:
+        type: bool
+        default: true
+        description: Enable, start and (on tuned-main.conf changes) restart the service.
+      tuned_service_name:
+        type: str
+        default: tuned
+        description: Service name.
+      tuned_adm_cli:
+        type: str
+        default: tuned-adm
+        description: tuned-adm command, split on whitespace.
+      tuned_profiles_dir:
+        type: str
+        default: ""
+        description: >-
+          Directory for custom profiles; "" detects it (/etc/tuned/profiles for TuneD 2.23+,
+          /etc/tuned before). Required when tuned_install is false.
+      tuned_system_profile_dirs:
+        type: list
+        elements: str
+        default: [/usr/lib/tuned, /usr/lib/tuned/profiles]
+        description: Directories of the stock profiles.
+      tuned_main_conf_path:
+        type: path
+        default: /etc/tuned/tuned-main.conf
+        description: Path of tuned-main.conf.
+      tuned_profiles:
+        type: dict
+        default: {}
+        description: >-
+          Custom profiles, {name: {summary, include, sections}}. include names one parent
+          profile; sections is {plugin: {option: value}}, rendered as INI sections of tuned.conf.
+      tuned_profiles_overrides:
+        type: dict
+        default: {}
+        description: Same shape as tuned_profiles, merged into it recursively.
+      tuned_profile:
+        type: str
+        default: ""
+        description: Profile for this host; overrides tuned_group_profiles.
+      tuned_group_profiles:
+        type: list
+        elements: dict
+        default: []
+        description: Ordered {group, profile} list; the first group the host is in selects its profile.
+        options:
+          group:
+            type: str
+            required: true
+            description: Inventory group name.
+          profile:
+            type: str
+            required: true
+            description: Profile name (custom or stock).
+      tuned_default_profile:
+        type: str
+        default: ""
+        description: Profile for hosts not matched otherwise; "" leaves their active profile alone.
+      tuned_main_conf:
+        type: dict
+        default: {}
+        description: tuned-main.conf options to set; booleans are written as 0/1.
+      tuned_prune:
+        type: bool
+        default: true
+        description: Remove profiles carrying tuned_marker that are no longer declared (never the active one).
+      tuned_marker:
+        type: str
+        default: Managed by Ansible (role tuned)
+        description: Comment written into every managed tuned.conf; used to find them again.
+      tuned_allow_bootloader:
+        type: bool
+        default: false
+        description: Allow the bootloader plugin (kernel command line changes) in profiles.
+      tuned_verify:
+        type: bool
+        default: true
+        description: Run tuned-adm verify after applying.
+      tuned_verify_fail:
+        type: bool
+        default: false
+        description: Fail the run when tuned-adm verify reports a mismatch.
+      tuned_verify_ignore_missing:
+        type: bool
+        default: true
+        description: Pass --ignore-missing to tuned-adm verify.

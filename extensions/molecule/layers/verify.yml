@@ -1,0 +1,50 @@
+---
+- name: Layered role inputs match the role argument specs
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../../playbooks/vars/baseline.yml
+    - ../../../playbooks/vars/layers.yml
+  vars:
+    enable_ceph_rgw: true
+    kolla_internal_vip_address: 192.0.2.10
+    ceph_rgw_keystone_password: test-password
+    auditd_rules_common: {41-ssh: []}
+    auditd_conf_region: {num_logs: 5}
+    roles_dir: "{{ playbook_dir }}/../../../roles"
+    inputs:
+      ceph_config:
+        ceph_config_settings: "{{ ceph_config_settings }}"
+        ceph_config_settings_overrides: "{{ ceph_config_settings_overrides }}"
+        ceph_config_checks: "{{ ceph_config_checks }}"
+        ceph_config_mgr_modules: "{{ ceph_config_mgr_modules }}"
+      tuned:
+        tuned_profiles: "{{ tuned_profiles }}"
+        tuned_group_profiles: "{{ tuned_group_profiles }}"
+        tuned_main_conf: "{{ tuned_main_conf }}"
+      auditd:
+        auditd_rules: "{{ auditd_rules }}"
+        auditd_rules_overrides: "{{ auditd_rules_overrides }}"
+        auditd_conf: "{{ auditd_conf }}"
+      auto_upgrades:
+        auto_upgrades_unattended: "{{ auto_upgrades_unattended }}"
+        auto_upgrades_allowed_origins: "{{ auto_upgrades_allowed_origins }}"
+        auto_upgrades_package_blacklist: "{{ auto_upgrades_package_blacklist }}"
+        auto_upgrades_needrestart_never_restart: "{{ auto_upgrades_needrestart_never_restart }}"
+  tasks:
+    - name: Validate inputs of role {{ item.key }}
+      ansible.builtin.validate_argument_spec:
+        argument_spec: "{{ (lookup('ansible.builtin.file', roles_dir ~ '/' ~ item.key ~ '/meta/argument_specs.yml') | from_yaml).argument_specs.main.options }}"
+        provided_arguments: "{{ item.value }}"
+      loop: "{{ inputs | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: Customer layers reach auditd
+      ansible.builtin.assert:
+        that:
+          - auditd_rules['41-ssh'] == []
+          - auditd_rules['30-exec'] | length == 2
+          - auditd_conf.num_logs == 5
+          - auditd_conf.log_format == 'ENRICHED'

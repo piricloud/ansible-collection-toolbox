@@ -1,0 +1,4 @@
+---
+all:
+  vars:
+    tuned_profiles: {}

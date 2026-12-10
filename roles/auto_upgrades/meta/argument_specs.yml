@@ -1,0 +1,127 @@
+---
+argument_specs:
+  main:
+    short_description: Manage unattended-upgrades and needrestart
+    description:
+      - Switches the periodic unattended-upgrades run on or off (apt.conf.d override + apt-daily-upgrade.timer),
+        limits it to the declared origins, never upgrades blacklisted packages and never reboots.
+      - Writes a needrestart conf.d drop-in with an explicit restart mode (list only by default, which
+        also turns off Ubuntu mode) and units/containers that are never restarted.
+      - Reports the patch state (running vs installed kernel, reboot-required, outdated services,
+        pending updates) and verifies the effective apt/needrestart settings. Supports check mode.
+    options:
+      auto_upgrades_unattended:
+        type: bool
+        default: false
+        description: Run unattended-upgrades periodically.
+      auto_upgrades_update_package_lists:
+        type: bool
+        default: true
+        description: Refresh package lists daily (APT::Periodic::Update-Package-Lists).
+      auto_upgrades_allowed_origins:
+        type: list
+        elements: str
+        description: Unattended-Upgrade::Allowed-Origins, replacing the distro list.
+      auto_upgrades_package_blacklist:
+        type: list
+        elements: str
+        default: []
+        description: Unattended-Upgrade::Package-Blacklist regexes.
+      auto_upgrades_unattended_options:
+        type: dict
+        default: {}
+        description: Other Unattended-Upgrade options; Automatic-Reboot*, origins and blacklist are rejected.
+      auto_upgrades_needrestart:
+        type: bool
+        default: true
+        description: Write the needrestart drop-in.
+      auto_upgrades_needrestart_restart:
+        type: str
+        default: l
+        choices: [l, i]
+        description: needrestart restart mode; 'a' is not allowed.
+      auto_upgrades_needrestart_never_restart:
+        type: list
+        elements: str
+        default: []
+        description: Perl regexes of systemd units never restarted ($nrconf{override_rc} = 0).
+      auto_upgrades_needrestart_never_restart_containers:
+        type: list
+        elements: str
+        default: [".*"]
+        description: Perl regexes of containers never restarted ($nrconf{override_cont} = 0).
+      auto_upgrades_needrestart_kernelhints:
+        type: int
+        default: 1
+        choices: [-1, 0, 1]
+        description: $nrconf{kernelhints}.
+      auto_upgrades_needrestart_ucodehints:
+        type: int
+        default: 1
+        choices: [0, 1]
+        description: $nrconf{ucodehints}.
+      auto_upgrades_apt_conf_dir:
+        type: path
+        default: /etc/apt/apt.conf.d
+        description: apt configuration directory.
+      auto_upgrades_periodic_file:
+        type: str
+        default: 99piri-auto-upgrades
+        description: File with the APT::Periodic switches; must sort after 20auto-upgrades.
+      auto_upgrades_unattended_file:
+        type: str
+        default: 52piri-unattended-upgrades
+        description: File with the Unattended-Upgrade settings; must sort after 50unattended-upgrades.
+      auto_upgrades_needrestart_conf_dir:
+        type: path
+        default: /etc/needrestart/conf.d
+        description: needrestart drop-in directory.
+      auto_upgrades_needrestart_conf_file:
+        type: str
+        default: 50-piri.conf
+        description: Name of the needrestart drop-in (must end in .conf).
+      auto_upgrades_needrestart_main_conf:
+        type: path
+        default: /etc/needrestart/needrestart.conf
+        description: needrestart main config, evaluated to check the effective settings.
+      auto_upgrades_install:
+        type: bool
+        default: true
+        description: Install the packages (apt).
+      auto_upgrades_packages:
+        type: list
+        elements: str
+        default: [unattended-upgrades, needrestart]
+        description: Packages to install.
+      auto_upgrades_manage_service:
+        type: bool
+        default: true
+        description: Manage apt-daily-upgrade.timer, report and verify on the host.
+      auto_upgrades_timer:
+        type: str
+        default: apt-daily-upgrade.timer
+        description: Timer that runs unattended-upgrades.
+      auto_upgrades_validate:
+        type: bool
+        default: true
+        description: Check the needrestart drop-in with perl -c before writing it.
+      auto_upgrades_marker:
+        type: str
+        default: Managed by Ansible (role auto_upgrades)
+        description: Header comment of managed files.
+      auto_upgrades_report:
+        type: bool
+        default: true
+        description: Report the patch state (read-only, also in check mode).
+      auto_upgrades_report_timeout:
+        type: int
+        default: 120
+        description: Seconds needrestart may take for the report.
+      auto_upgrades_verify:
+        type: bool
+        default: true
+        description: Check the effective settings after applying.
+      auto_upgrades_verify_fail:
+        type: bool
+        default: true
+        description: Fail the host when verification finds a problem (false = report only).

@@ -1,0 +1,41 @@
+---
+- name: Prepare a fake apt/needrestart installation
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Create configuration directories
+      ansible.builtin.file:
+        path: "{{ fake_root }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop:
+        - etc/apt/apt.conf.d
+        - etc/needrestart
+
+    # Ubuntu's debconf-managed switch; the role must override it, not edit it.
+    - name: Write a stock 20auto-upgrades
+      ansible.builtin.copy:
+        dest: "{{ fake_root }}/etc/apt/apt.conf.d/20auto-upgrades"
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+        mode: "0644"
+
+    # Excerpt of the stock Ubuntu 24.04 needrestart.conf; the conf.d loop points at the fake root
+    # (glob(q()) instead of the stock <...>, which misparses paths containing '-').
+    - name: Write a stock needrestart.conf
+      ansible.builtin.copy:
+        dest: "{{ fake_root }}/etc/needrestart/needrestart.conf"
+        content: |
+          #$nrconf{restart} = 'i';
+          $nrconf{override_rc} = {
+              qr(^dbus) => 0,
+              qr(^systemd-logind) => 0,
+          };
+          if(-d q({{ fake_root }}/etc/needrestart/conf.d)) {
+                foreach my $fn (sort glob(q({{ fake_root }}/etc/needrestart/conf.d/*.conf))) {
+                        eval do { local(@ARGV, $/) = $fn; <>};
+                        die "Error parsing $fn: $@" if($@);
+                }
+          }
+        mode: "0644"

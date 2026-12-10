@@ -1,0 +1,6 @@
+---
+- name: Converge with restarts enabled
+  hosts: all
+  gather_facts: false
+  roles:
+    - role: piricloud.toolbox.ceph_config

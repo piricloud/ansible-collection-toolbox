@@ -1,0 +1,31 @@
+---
+- name: Install TuneD packages
+  ansible.builtin.package:
+    name: "{{ tuned_packages }}"
+    state: "{{ tuned_package_state }}"
+
+- name: Read installed packages
+  ansible.builtin.package_facts:
+
+# Only reachable in check mode: the package task above didn't really install anything.
+- name: Stop when TuneD is not installed yet
+  when: tuned_packages | first not in ansible_facts.packages
+  block:
+    - name: Report the pending installation
+      ansible.builtin.debug:
+        msg: "{{ tuned_packages | first }} would be installed; profile tasks skipped for this host in check mode."
+
+    - name: End this host
+      ansible.builtin.meta: end_host
+
+- name: Pick the profile directory for the installed TuneD version
+  ansible.builtin.set_fact:
+    # TuneD 2.23 moved user profiles to /etc/tuned/profiles.
+    tuned_profiles_dir_effective: >-
+      {{ '/etc/tuned/profiles' if tuned_version is version('2.23', '>=') else '/etc/tuned' }}
+    tuned_installed_version: "{{ tuned_version }}"
+  vars:
+    tuned_version: >-
+      {{ ansible_facts.packages[tuned_packages | first][0].version
+         | regex_search('[0-9]+\.[0-9]+(\.[0-9]+)?') }}
+  when: tuned_profiles_dir | length == 0

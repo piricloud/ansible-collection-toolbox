@@ -1,0 +1,25 @@
+---
+# Written in both states: the blacklist and the no-reboot setting also cover a manual
+# `unattended-upgrade` run while the periodic run is off.
+- name: Write the unattended-upgrades settings
+  ansible.builtin.template:
+    src: unattended-upgrades.j2
+    dest: "{{ auto_upgrades_apt_conf_dir }}/{{ auto_upgrades_unattended_file }}"
+    mode: "0644"
+
+# apt reads apt.conf.d in name order and the last value wins, so this file overrides Ubuntu's
+# 20auto-upgrades (debconf-managed) without editing it.
+- name: Write the periodic apt switches
+  ansible.builtin.template:
+    src: periodic.j2
+    dest: "{{ auto_upgrades_apt_conf_dir }}/{{ auto_upgrades_periodic_file }}"
+    mode: "0644"
+
+# The timer also runs apt-daily-upgrade.service's autoclean etc., but nothing the hosts need.
+# Disabled, not masked: an operator can still start the service by hand.
+- name: Set the state of {{ auto_upgrades_timer }}
+  ansible.builtin.systemd_service:
+    name: "{{ auto_upgrades_timer }}"
+    enabled: "{{ auto_upgrades_unattended | bool }}"
+    state: "{{ 'started' if auto_upgrades_unattended | bool else 'stopped' }}"
+  when: auto_upgrades_manage_service | bool

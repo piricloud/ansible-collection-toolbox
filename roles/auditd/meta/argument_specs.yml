@@ -1,0 +1,144 @@
+---
+argument_specs:
+  main:
+    short_description: Install auditd, manage audit rules and forward audit records to the journal
+    description:
+      - Writes the declared audit rules to one rules.d file and loads them with augenrules, sets
+        auditd.conf options, enables the audisp-syslog plugin (audit records to the journal) and
+        sets the sshd log level so key fingerprints are logged.
+      - Verifies that auditing is enabled and that every declared rule key is loaded. Supports check mode.
+    options:
+      auditd_install:
+        type: bool
+        default: true
+        description: Install the packages (apt).
+      auditd_packages:
+        type: list
+        elements: str
+        default: [auditd]
+        description: Packages to install; the first one is checked to be installed.
+      auditd_package_state:
+        type: str
+        default: present
+        choices: [present, latest]
+        description: Package state.
+      auditd_manage_service:
+        type: bool
+        default: true
+        description: Enable/start auditd, restart it and load rules on changes, reload sshd.
+      auditd_service_name:
+        type: str
+        default: auditd
+        description: auditd systemd unit.
+      auditd_conf_path:
+        type: path
+        default: /etc/audit/auditd.conf
+        description: auditd.conf location.
+      auditd_rules_dir:
+        type: path
+        default: /etc/audit/rules.d
+        description: augenrules source directory.
+      auditd_rules_file:
+        type: str
+        default: piri.rules
+        description: File name of the managed rules in auditd_rules_dir; must sort after the stock audit.rules.
+      auditd_plugins_dir:
+        type: path
+        default: /etc/audit/plugins.d
+        description: auditd plugin configuration directory.
+      auditd_systemd_dropin_dir:
+        type: path
+        default: /etc/systemd/system/auditd.service.d
+        description: Drop-in directory of the auditd unit.
+      auditd_sshd_dropin_path:
+        type: path
+        default: /etc/ssh/sshd_config.d/10-piri-audit.conf
+        description: sshd drop-in holding LogLevel.
+      auditd_auditctl_cli:
+        type: str
+        default: auditctl
+        description: auditctl command, split on whitespace.
+      auditd_augenrules_cli:
+        type: str
+        default: augenrules
+        description: augenrules command, split on whitespace.
+      auditd_marker:
+        type: str
+        default: Managed by Ansible (role auditd)
+        description: Header comment of managed files.
+      auditd_control:
+        type: dict
+        default: {}
+        description: Kernel audit settings to change, merged over auditd_control_defaults.
+        options:
+          backlog:
+            type: int
+            description: Kernel backlog (-b).
+          backlog_wait_time:
+            type: int
+            description: --backlog_wait_time.
+          failure:
+            type: int
+            choices: [0, 1]
+            description: Failure mode (-f); 2 (panic) is not allowed.
+          rate:
+            type: int
+            description: Messages per second limit (-r).
+          ignore_errors:
+            type: bool
+            description: Write -i so one failing rule does not stop the rest from loading.
+      auditd_control_defaults:
+        type: dict
+        description: Role defaults for auditd_control (backlog 16384, backlog_wait_time 60000, failure 1, rate 0, ignore_errors true).
+      auditd_rules:
+        type: dict
+        default: {}
+        description: "Rule blocks {name: [auditctl rule lines]}, written in name order."
+      auditd_rules_overrides:
+        type: dict
+        default: {}
+        description: Blocks replacing those of the same name in auditd_rules ([] removes a block).
+      auditd_immutable:
+        type: bool
+        default: false
+        description: Append -e 2 (rules locked until reboot).
+      auditd_conf:
+        type: dict
+        default: {}
+        description: "auditd.conf options {option: value}."
+      auditd_syslog_plugin:
+        type: bool
+        default: true
+        description: Enable the audisp-syslog plugin.
+      auditd_syslog_plugin_path:
+        type: path
+        default: /sbin/audisp-syslog
+        description: Plugin binary; checked to exist after installation.
+      auditd_syslog_plugin_args:
+        type: str
+        default: LOG_INFO
+        description: Plugin arguments (priority [facility]).
+      auditd_journal_rate_limit_disable:
+        type: bool
+        default: true
+        description: Set LogRateLimitIntervalSec=0 for the auditd unit.
+      auditd_sshd_log_level:
+        type: str
+        default: VERBOSE
+        description: sshd LogLevel; "" leaves sshd alone.
+      auditd_sshd_service_name:
+        type: str
+        default: ssh
+        description: sshd systemd unit.
+      auditd_sshd_validate:
+        type: bool
+        default: true
+        description: Check the sshd drop-in with sshd -t before writing it.
+      auditd_verify:
+        type: bool
+        default: true
+        description: Check status and loaded rule keys after applying.
+      auditd_verify_fail:
+        type: bool
+        default: true
+        description: Fail the host when verification finds a problem (false = report only).

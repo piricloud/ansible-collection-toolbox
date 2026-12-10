@@ -1,0 +1,9 @@
+---
+# The packages ship the apt hook and timers this role configures. Installing needrestart pulls in
+# its apt hook; the drop-in written next keeps it in list-only mode.
+- name: Install unattended-upgrades and needrestart
+  ansible.builtin.apt:
+    name: "{{ auto_upgrades_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600

@@ -1,0 +1,47 @@
+---
+- name: Read the audit status
+  ansible.builtin.command:
+    argv: "{{ auditd_auditctl_cli.split() + ['-s'] }}"
+  register: auditd_status
+  changed_when: false
+
+- name: Read the loaded rules
+  ansible.builtin.command:
+    argv: "{{ auditd_auditctl_cli.split() + ['-l'] }}"
+  register: auditd_loaded
+  changed_when: false
+
+- name: Compare declared and loaded rule keys
+  ansible.builtin.set_fact:
+    # Regexes avoid backslashes: they are unescaped by YAML and again by Jinja.
+    auditd_enabled: "{{ auditd_status.stdout | regex_findall('(?m)^enabled ([0-9]+)') | first | default('0') }}"
+    auditd_lost: "{{ auditd_status.stdout | regex_findall('(?m)^lost ([0-9]+)') | first | default('0') }}"
+    auditd_missing_keys: "{{ auditd_declared_keys | difference(auditd_loaded_keys) }}"
+  vars:
+    # Keys as written in the rules (-k name) and as listed by auditctl -l (-F key=name).
+    auditd_declared_keys: >-
+      {{ auditd_effective_rules.values() | flatten | join(' ')
+         | regex_findall('(?:-k|-F key=) *([-_.:a-zA-Z0-9]+)') | unique }}
+    auditd_loaded_keys: >-
+      {{ auditd_loaded.stdout | regex_findall('(?:-k|-F key=) *([-_.:a-zA-Z0-9]+)') | unique }}
+
+- name: Report the audit status
+  ansible.builtin.debug:
+    msg: "{{ auditd_summary }}"
+  vars:
+    auditd_summary: >-
+      enabled={{ auditd_enabled }} ({{ 'immutable' if auditd_enabled == '2' else 'mutable' }}),
+      {{ auditd_loaded.stdout_lines | length }} rules loaded, lost={{ auditd_lost }},
+      missing keys: {{ auditd_missing_keys | join(', ') or 'none' }}
+
+- name: Check that auditing is on and every declared rule key is loaded
+  ansible.builtin.assert:
+    that:
+      - auditd_enabled in ['1', '2']
+      - auditd_missing_keys | length == 0
+    fail_msg: >-
+      Auditing is {{ 'off' if auditd_enabled == '0' else 'on' }}; declared keys not loaded:
+      {{ auditd_missing_keys | join(', ') or 'none' }}. A rule whose path does not exist on this host
+      is skipped (auditd_control.ignore_errors); with immutable rules, changes need a reboot.
+    quiet: true
+  when: auditd_verify_fail | bool

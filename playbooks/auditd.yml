@@ -1,0 +1,21 @@
+---
+# auditd on bare-metal hosts: records every command run in a login session (SSH, console, sudo;
+# ansible/kolla-ansible runs included) plus changes to identity, sudo, SSH and audit config.
+# Records stay in /var/log/audit/audit.log and are copied to the journal (audisp-syslog).
+# Rules: auditd_rules_common (block replaces block, [] removes it) + auditd_rules_region.
+#
+#   kolla-ansible playbook run auditd -i <inventory> --check [--limit <hosts>]
+#   kolla-ansible playbook run auditd -i <inventory> [--limit <hosts>]
+#
+# Hosts are handled in batches (auditd_serial, default 25%); a failure stops later batches.
+- name: Manage auditd
+  hosts: "{{ auditd_hosts | default('baremetal') }}"
+  become: true
+  gather_facts: false
+  serial: "{{ auditd_serial | default('25%') }}"
+  max_fail_percentage: 0
+  vars_files:
+    - vars/baseline.yml
+    - vars/layers.yml
+  roles:
+    - role: piricloud.toolbox.auditd

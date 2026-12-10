@@ -1,0 +1,55 @@
+---
+# Install the TuneD package and enable its service. Set false only when TuneD is provided
+# some other way (the molecule tests use a fake tuned-adm).
+tuned_install: true
+tuned_packages:
+  - tuned
+tuned_package_state: present
+tuned_manage_service: true
+tuned_service_name: tuned
+
+# tuned-adm command, split on whitespace.
+tuned_adm_cli: tuned-adm
+
+# Directory for custom profiles. "" = detect from the installed TuneD version:
+# /etc/tuned/profiles for 2.23 and newer, /etc/tuned before that.
+tuned_profiles_dir: ""
+# Directories holding the profiles shipped with TuneD (looked up for include= and name clashes).
+tuned_system_profile_dirs:
+  - /usr/lib/tuned
+  - /usr/lib/tuned/profiles
+tuned_main_conf_path: /etc/tuned/tuned-main.conf
+
+# Custom profiles: {name: {summary, include, sections: {plugin: {option: value}}}}.
+# include names one parent profile: a stock profile or another custom one.
+tuned_profiles: {}
+# Same shape, merged recursively into tuned_profiles (per-environment deltas).
+tuned_profiles_overrides: {}
+
+# Profile selection for a host, in order:
+#   1. tuned_profile (set it as a host var to pin one host),
+#   2. the first entry of tuned_group_profiles whose group the host is in,
+#   3. tuned_default_profile.
+# An empty result leaves the active profile alone.
+tuned_profile: ""
+tuned_group_profiles: []
+tuned_default_profile: ""
+
+# Options for tuned-main.conf ({option: value}); options not listed are left alone.
+tuned_main_conf: {}
+
+# Remove profiles this role wrote earlier (they carry tuned_marker) that are no longer declared.
+# Profiles without the marker are never touched. The active profile is never removed.
+tuned_prune: true
+tuned_marker: "Managed by Ansible (role tuned)"
+
+# The bootloader plugin edits the kernel command line. Rejected by default: where a provisioning tool or
+# another tool owns the kernel command line, TuneD changes would be overwritten or clash.
+tuned_allow_bootloader: false
+
+# Run `tuned-adm verify` after applying. Mismatches are reported; set tuned_verify_fail
+# to fail the run instead. tuned_verify_ignore_missing passes --ignore-missing (ignore
+# settings the kernel doesn't have, e.g. sysctls removed in newer kernels).
+tuned_verify: true
+tuned_verify_fail: false
+tuned_verify_ignore_missing: true

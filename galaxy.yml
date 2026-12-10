@@ -1,0 +1,25 @@
+---
+namespace: piricloud
+name: toolbox
+version: 0.1.0
+readme: README.md
+authors:
+  - Piri Cloud
+description: Operator roles for Ubuntu hosts running OpenStack and Ceph clusters
+license:
+  - Apache-2.0
+tags:
+  - ceph
+  - cephadm
+  - infrastructure
+  - kolla
+  - linux
+  - openstack
+repository: https://github.com/piricloud/ansible-collection-toolbox
+issues: https://github.com/piricloud/ansible-collection-toolbox/issues
+build_ignore:
+  - .github
+  - .superpowers
+  - extensions
+  - roles/*/molecule
+  - tests

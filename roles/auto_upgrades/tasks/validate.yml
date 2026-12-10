@@ -1,0 +1,21 @@
+---
+- name: Check the settings
+  ansible.builtin.assert:
+    that:
+      - auto_upgrades_needrestart_restart in ['l', 'i']
+      - auto_upgrades_needrestart_never_restart | reject('string') | list | length == 0
+      - auto_upgrades_needrestart_never_restart_containers | reject('string') | list | length == 0
+      - auto_upgrades_package_blacklist | reject('string') | list | length == 0
+      - auto_upgrades_allowed_origins | length > 0
+      # apt values are written inside "..." (needrestart regexes are checked by perl -c on write).
+      - (auto_upgrades_package_blacklist + auto_upgrades_allowed_origins) | select('search', '"') | list | length == 0
+      - auto_upgrades_unattended_options is mapping
+      - auto_upgrades_unattended_options.keys() | map('lower')
+        | intersect(['automatic-reboot', 'automatic-reboot-withusers', 'allowed-origins', 'origins-pattern', 'package-blacklist'])
+        | length == 0
+    fail_msg: >-
+      auto_upgrades: needrestart restart mode must be 'l' or 'i' ('a' restarts any service that
+      uses an updated library); regex lists must be lists of strings, apt values must not contain double
+      quotes and at least one allowed origin is needed; Automatic-Reboot*, Allowed-Origins,
+      Origins-Pattern and Package-Blacklist can't be set through auto_upgrades_unattended_options.
+    quiet: true

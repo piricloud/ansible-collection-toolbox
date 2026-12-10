@@ -1,0 +1,216 @@
+---
+# Piri Cloud baseline (layer 1). Customers change it through *_common (globals.yml),
+# *_region (inventory group_vars) and *_host (host vars); see layers.yml.
+
+##########################
+# Ceph cluster settings (playbook ceph_config, role ceph_config)
+##########################
+piri_ceph_config_settings:
+  # Local disk failure prediction, used by the diskprediction_local mgr module below.
+  - {who: global, option: device_failure_prediction_mode, value: local}
+  # mClock QoS: favour client I/O over recovery/backfill.
+  - {who: osd, option: osd_mclock_profile, value: high_client_ops}
+  # Don't benchmark OSDs at startup, so they don't write new osd.N capacity values.
+  - {who: osd, option: osd_mclock_skip_benchmark, value: true}
+  # cephadm sizes osd_memory_target per host (written as osd/host:<name> values).
+  - {who: osd, option: osd_memory_target_autotune, value: true}
+# RGW with Keystone auth, applied only when enable_ceph_rgw is on. rgw_keystone_url and
+# rgw_keystone_admin_password are added by layers.yml.
+piri_ceph_config_rgw_keystone_settings:
+  - {who: client.rgw, option: rgw_keystone_accepted_admin_roles, value: ResellerAdmin}
+  - {who: client.rgw, option: rgw_keystone_accepted_roles, value: "admin, member, _member_"}
+  - {who: client.rgw, option: rgw_keystone_admin_domain, value: default}
+  - {who: client.rgw, option: rgw_keystone_admin_project, value: service}
+  - {who: client.rgw, option: rgw_keystone_admin_user, value: ceph_rgw}
+  - {who: client.rgw, option: rgw_keystone_implicit_tenants, value: true}
+  - {who: client.rgw, option: rgw_s3_auth_use_keystone, value: true}
+  - {who: client.rgw, option: rgw_swift_account_in_url, value: "{{ ceph_rgw_swift_account_in_url | default(false) | bool }}"}
+  - {who: client.rgw, option: rgw_swift_versioning_enabled, value: true}
+  - {who: client.rgw, option: rgw_trust_forwarded_https, value: true}
+  # Per-user/bucket usage records (`radosgw-admin usage show`) for S3 billing. Takes effect after
+  # an RGW restart (-e ceph_config_restart=true).
+  - {who: client.rgw, option: rgw_enable_usage_log, value: true}
+piri_ceph_config_checks:
+  kernel_security: false
+  public_network: false
+piri_ceph_config_mgr_modules:
+  cephadm: true
+  dashboard: true
+  iostat: true
+  nfs: true
+  # Predicts disk failures from device health metrics (needs device_failure_prediction_mode: local).
+  diskprediction_local: true
+  # Cluster metrics for Prometheus on :9283.
+  prometheus: true
+
+#############
+# TuneD (playbook tuned, role tuned)
+#############
+# Custom profiles written to every bare-metal host. Each builds on a stock TuneD profile
+# through include= and holds only its own deltas, as {plugin: {option: value}} under
+# `sections` (e.g. sysctl, vm, cpu, disk, net; see tuned.conf(5)). Hosts pick one through
+# tuned_group_profiles (first matching group wins) or the host var tuned_profile.
+# - [sysctl] here loses to /etc/sysctl.d (reapply_sysctl = 1). Host sysctls belong here, not in
+#   cephadm OS tuning profiles (`ceph orch tuned-profile`; its files would win).
+# - No [bootloader]: the provisioning system owns the kernel command line (the role rejects it).
+# Example delta:
+#   piri-compute:
+#     sections:
+#       sysctl: {vm.swappiness: 10}
+#       cpu: {governor: performance, energy_perf_bias: performance}
+piri_tuned_profiles:
+  piri-base:
+    summary: Piri Cloud baseline for bare-metal hosts
+    include: throughput-performance
+    sections:
+      sysctl:
+        # Reboot 10 s after a kernel panic instead of hanging.
+        kernel.panic: 10
+        # Packets queued per CPU before the stack drops them (default 1000; fast bonded NICs).
+        net.core.netdev_max_backlog: 16384
+        # Keep the congestion window on idle long-lived connections (RBD/OSD, AMQP, DB).
+        net.ipv4.tcp_slow_start_after_idle: 0
+        # Probe the path MTU when an ICMP black hole is detected (jumbo frames, VXLAN).
+        net.ipv4.tcp_mtu_probing: 1
+        # Detect dead peers after ~6 min instead of ~2 h (sockets with SO_KEEPALIVE).
+        net.ipv4.tcp_keepalive_time: 300
+        net.ipv4.tcp_keepalive_intvl: 15
+        net.ipv4.tcp_keepalive_probes: 4
+  piri-control:
+    summary: Piri Cloud control plane (APIs, MariaDB, RabbitMQ, Neutron network nodes)
+    include: piri-base
+    sections:
+      # Connection tracking on hosts running Open vSwitch (security groups, DVR/L3 NAT). The kernel
+      # caps the default at 262144 entries, which busy hosts reach. nf_conntrack is loaded at boot
+      # before TuneD starts (Kolla lists openvswitch, which needs it, in /etc/modules-load.d).
+      # Shared with piri-compute and piri-hci through the YAML anchor.
+      sysctl: &tuned_sysctl_conntrack
+        net.netfilter.nf_conntrack_buckets: 262144
+        net.netfilter.nf_conntrack_max: 1048576
+        net.netfilter.nf_conntrack_tcp_timeout_established: 86400
+  piri-compute:
+    summary: Piri Cloud Nova/KVM compute host
+    include: piri-base
+    sections:
+      sysctl: *tuned_sysctl_conntrack
+  piri-storage:
+    summary: Piri Cloud Ceph OSD host
+    include: piri-base
+    sections:
+      sysctl:
+        # TCP autotuning maximum 32 MiB for Ceph replication on 25/100G (kernel 6.8 default
+        # rmem max is 6 MiB, wmem max 4 MiB; never lower than the 7.0 kernel default).
+        net.ipv4.tcp_rmem: 4096 131072 33554432
+        net.ipv4.tcp_wmem: 4096 16384 33554432
+  piri-hci:
+    summary: Piri Cloud hyperconverged host (Nova compute + Ceph OSD)
+    include: piri-base
+    sections:
+      sysctl:
+        <<: *tuned_sysctl_conntrack
+        net.ipv4.tcp_rmem: 4096 131072 33554432
+        net.ipv4.tcp_wmem: 4096 16384 33554432
+piri_tuned_group_profiles:
+  - {group: storage, profile: piri-storage}
+  - {group: compute, profile: piri-compute}
+  - {group: control, profile: piri-control}
+piri_tuned_main_conf:
+  # Static tuning only (upstream default since TuneD 2.22; Ubuntu's 2.15/2.21 ship 1).
+  dynamic_tuning: false
+
+#############
+# auditd (playbook auditd, role auditd)
+#############
+# Audit rules as {block: [auditctl rule lines]}, written in key order.
+# auid = the login UID set by pam_loginuid at SSH/console login. It survives sudo/su, so
+# "auid!=unset" means "started from a login session" and leaves out daemons and containers
+# (Kolla, Ceph, MAAS services). Records name the account, not the person: when several people
+# or tools share one account, tell them apart through the session (ses=) and the key fingerprint
+# sshd logs at login (auditd_sshd_log_level VERBOSE). Commands typed inside `docker exec` shells
+# run under containerd with auid unset and are not recorded; only the `docker exec ...` command
+# line itself is.
+piri_auditd_rules:
+  30-exec:
+    # Every program started from a login session, with full arguments (EXECVE/PROCTITLE).
+    - -a always,exit -F arch=b64 -S execve,execveat -F auid!=unset -k exec
+    - -a always,exit -F arch=b32 -S execve,execveat -F auid!=unset -k exec
+  40-identity:
+    - -w /etc/passwd -p wa -k identity
+    - -w /etc/shadow -p wa -k identity
+    - -w /etc/group -p wa -k identity
+    - -w /etc/gshadow -p wa -k identity
+    - -w /etc/sudoers -p wa -k privilege
+    - -w /etc/sudoers.d -p wa -k privilege
+  41-ssh:
+    - -w /etc/ssh/sshd_config -p wa -k sshd-config
+    - -w /etc/ssh/sshd_config.d -p wa -k sshd-config
+    - -w /root/.ssh -p wa -k ssh-keys
+    - -w /home/ubuntu/.ssh -p wa -k ssh-keys
+  42-audit:
+    # Tampering with auditing itself.
+    - -w /etc/audit -p wa -k audit-config
+    - -a always,exit -F arch=b64 -F dir=/var/log/audit -F perm=wa -F auid!=unset -k audit-log
+    - -w /usr/sbin/auditctl -p x -k audit-tools
+    - -w /usr/sbin/auditd -p x -k audit-tools
+  43-modules:
+    - -a always,exit -F arch=b64 -S init_module,finit_module,delete_module -k kernel-modules
+  44-config:
+    # Hand edits from login sessions (Kolla-rendered service config, network, units, Docker).
+    - -a always,exit -F arch=b64 -F dir=/etc/kolla -F perm=wa -F auid!=unset -k kolla-config
+    - -a always,exit -F arch=b64 -F dir=/etc/netplan -F perm=wa -F auid!=unset -k network-config
+    - -a always,exit -F arch=b64 -F dir=/etc/systemd/system -F perm=wa -F auid!=unset -k systemd-config
+    - -a always,exit -F arch=b64 -F dir=/etc/docker -F perm=wa -F auid!=unset -k docker-config
+piri_auditd_conf:
+  # Resolve UIDs/syscalls in the records (the copy in the journal can be read without ausearch -i).
+  log_format: ENRICHED
+  name_format: HOSTNAME
+  # 10 x 100 MB locally; the long-term copy is shipped off the host through the journal.
+  max_log_file: 100
+  num_logs: 10
+  max_log_file_action: ROTATE
+  space_left: 2048
+  space_left_action: SYSLOG
+  admin_space_left: 1024
+  # Never HALT/SINGLE: a full /var must not take down a hypervisor or OSD host.
+  admin_space_left_action: SUSPEND
+  disk_full_action: SUSPEND
+  disk_error_action: SYSLOG
+
+#################################
+# unattended-upgrades / needrestart (playbook auto_upgrades, role auto_upgrades)
+#################################
+# Off by default: an unattended libc upgrade lets needrestart's Ubuntu mode (noble, fresh installs)
+# restart containerd, Kolla and Ceph units on many hosts at once and take OSDs down.
+piri_auto_upgrades_unattended: false
+# Security pockets only.
+piri_auto_upgrades_allowed_origins:
+  - "${distro_id}:${distro_codename}-security"
+  - "${distro_id}ESM:${distro_codename}-infra-security"
+# Never installed unattended: they restart the container runtime under Ceph/OpenStack, change the
+# Ceph client/daemon version, or need a planned reboot.
+piri_auto_upgrades_package_blacklist:
+  - "^docker"
+  - "^containerd"
+  - "^runc$"
+  - "^ceph"
+  - "^radosgw"
+  - "^librados"
+  - "^librbd"
+  - "^libcephfs"
+  - "^librgw"
+  - "^python3-(ceph|rados|rbd|cephfs|rgw)"
+  - "^linux-"
+  - "^maas"
+# systemd units needrestart never restarts, even when run by hand with -r a (it only lists anyway).
+piri_auto_upgrades_needrestart_never_restart:
+  - '^containerd\.service$'
+  - '^docker\.(service|socket)$'
+  # Kolla: kolla-<service>-container.service
+  - '^kolla-.*\.service$'
+  # cephadm: ceph-<fsid>@<daemon>.service, ceph-<fsid>.target, ceph.target
+  - '^ceph-[0-9a-f-]+@.*\.service$'
+  - '^ceph.*\.target$'
+  # MAAS hosts: region/rack controllers, agent, DHCP, BIND, PostgreSQL, Temporal
+  - '^maas'
+  - '^named\.service$'
+  - '^postgresql'

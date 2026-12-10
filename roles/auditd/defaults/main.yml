@@ -1,0 +1,101 @@
+---
+# Install the audit packages and manage the service. Set false only when auditd is provided
+# some other way (the molecule tests render files into a fake root).
+auditd_install: true
+auditd_packages:
+  - auditd
+auditd_package_state: present
+auditd_manage_service: true
+auditd_service_name: auditd
+
+# Paths (overridable for tests).
+auditd_conf_path: /etc/audit/auditd.conf
+auditd_rules_dir: /etc/audit/rules.d
+# augenrules concatenates rules.d/*.rules in sorted order. The name sorts after the stock
+# audit.rules, so the control settings below win over the stock ones.
+auditd_rules_file: piri.rules
+auditd_plugins_dir: /etc/audit/plugins.d
+auditd_systemd_dropin_dir: /etc/systemd/system/auditd.service.d
+auditd_sshd_dropin_path: /etc/ssh/sshd_config.d/10-piri-audit.conf
+
+# Commands, split on whitespace.
+auditd_auditctl_cli: auditctl
+auditd_augenrules_cli: augenrules
+
+# Header written to every file the role manages.
+auditd_marker: "Managed by Ansible (role auditd)"
+
+# Kernel audit control settings, written at the top of the rules file. Set only the keys to
+# change in auditd_control; they are merged over auditd_control_defaults.
+auditd_control: {}
+auditd_control_defaults:
+  # Kernel backlog of events waiting for auditd. Raise it on busy hosts if `auditctl -s`
+  # shows "lost" growing.
+  backlog: 16384
+  # How long the kernel waits when the backlog is full before dropping events, in kernel
+  # ticks (auditctl(8)); 60000 is the stock Ubuntu value.
+  backlog_wait_time: 60000
+  # 0 = silent, 1 = printk (log lost events), 2 = panic. Never 2 on these hosts.
+  failure: 1
+  # Messages per second limit (0 = none).
+  rate: 0
+  # Keep loading rules after a failing one (e.g. a watched path missing on some hosts).
+  # The role's verification reports every declared rule key that did not load.
+  ignore_errors: true
+
+# Audit rules as {block-name: [rule lines]}. Blocks are written in key order, so prefix the
+# names with numbers (e.g. 30-exec). Lines are auditctl rule syntax without -D, -e, -b, -f,
+# -r and -i (the role writes those).
+auditd_rules: {}
+# Same shape; a key here replaces the block of the same name, [] removes it.
+auditd_rules_overrides: {}
+
+# Write `-e 2` last: rules can't be changed until reboot, so a root user can't quietly
+# switch auditing off. Rule changes made by this role then need a reboot to take effect.
+auditd_immutable: false
+
+# Options for auditd.conf ({option: value}); options not listed are left alone.
+auditd_conf: {}
+
+# Send every audit record to syslog/the journal through the audisp-syslog plugin, so log
+# shippers that read the journal (Kolla fluentd -> OpenSearch) keep an off-host copy.
+auditd_syslog_plugin: true
+auditd_syslog_plugin_path: /sbin/audisp-syslog
+auditd_syslog_plugin_args: LOG_INFO
+
+# Lift journald's per-unit rate limit for auditd (journald drops messages above
+# RateLimitBurst per RateLimitIntervalSec, default 10000/30s; a kolla-ansible run can burst
+# above that). Written before the package is installed so the first start already has it.
+auditd_journal_rate_limit_disable: true
+
+# ProtectHome= for the auditd unit. The jammy unit (audit 3.0.7) sets ProtectHome=true, so the
+# `augenrules --load` it runs at start can't see /home and every watch below /home fails
+# (ENOENT) at each boot. read-only makes /home visible; auditd never writes there.
+# "" leaves the unit's own setting.
+auditd_protect_home: read-only
+
+# Unit drop-ins written to auditd_systemd_dropin_dir (removed when not enabled).
+auditd_unit_dropins:
+  - name: 10-piri-journal.conf
+    enabled: "{{ auditd_journal_rate_limit_disable | bool }}"
+    content: |
+      # Don't let journald drop audit records forwarded by audisp-syslog.
+      [Service]
+      LogRateLimitIntervalSec=0
+  - name: 20-piri-protect-home.conf
+    enabled: "{{ auditd_protect_home | length > 0 }}"
+    content: |
+      # Let augenrules (ExecStartPost) see /home so watches there load at boot.
+      [Service]
+      ProtectHome={{ auditd_protect_home }}
+
+# sshd LogLevel. VERBOSE logs the fingerprint of the key used for each login, which is the only
+# way to tell operators apart when they share an account. "" leaves sshd alone.
+auditd_sshd_log_level: VERBOSE
+auditd_sshd_service_name: ssh
+# Check the drop-in with `sshd -t` before writing it.
+auditd_sshd_validate: true
+
+# After applying, check that auditing is enabled and every declared rule key is loaded.
+auditd_verify: true
+auditd_verify_fail: true

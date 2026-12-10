@@ -1,0 +1,25 @@
+---
+# unattended-upgrades and needrestart on bare-metal hosts:
+#   - needrestart only lists (explicit restart mode = Ubuntu mode off); containerd, Docker, Kolla
+#     and Ceph units and all containers are never restarted, even with `needrestart -r a`.
+#   - unattended-upgrades on/off (auto_upgrades_unattended_common/_region/_host), security
+#     origins only, blacklist for container runtime/Ceph/kernel, never reboots.
+#   - a read-only patch-state report per host (running vs installed kernel, reboot-required,
+#     outdated services, pending security updates), also in check mode.
+#
+#   kolla-ansible playbook run auto_upgrades -i <inventory> --check [--limit <hosts>]
+#   kolla-ansible playbook run auto_upgrades -i <inventory> [--limit <hosts>]
+#
+# Nothing is restarted or rebooted. Hosts are handled in batches (auto_upgrades_serial, default
+# 25%); a failure stops later batches.
+- name: Manage unattended-upgrades and needrestart
+  hosts: "{{ auto_upgrades_hosts | default('baremetal') }}"
+  become: true
+  gather_facts: false
+  serial: "{{ auto_upgrades_serial | default('25%') }}"
+  max_fail_percentage: 0
+  vars_files:
+    - vars/baseline.yml
+    - vars/layers.yml
+  roles:
+    - role: piricloud.toolbox.auto_upgrades

@@ -1,0 +1,76 @@
+---
+- name: Discover _admin nodes
+  hosts: instance
+  gather_facts: false
+  roles:
+    - role: piricloud.toolbox.ceph_config
+
+- name: Prepare fake binaries per node
+  hosts: ceph_config_admin_nodes
+  gather_facts: false
+  tasks:
+    - name: Create per-node bin directory with the node's binaries and fake tools
+      ansible.builtin.shell: |
+        set -e
+        d="{{ fake_ceph_dir }}/bin/{{ inventory_hostname }}"
+        rm -rf "$d"; mkdir -p "$d"
+        ln -s "{{ fake_node_tools }}/dpkg-query" "$d/dpkg-query"
+        ln -s "{{ fake_node_tools }}/apt-cache" "$d/apt-cache"
+        {% for b in (lookup('ansible.builtin.file', fake_ceph_dir ~ '/state.json') | from_json).nodes[inventory_hostname].binaries %}
+        printf '#!/bin/sh\n' > "$d/{{ b }}"; chmod +x "$d/{{ b }}"
+        {% endfor %}
+      args:
+        executable: /bin/bash
+      vars:
+        fake_node_tools: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/molecule/resources/fake-node"
+      changed_when: false
+
+- name: Check _admin nodes
+  hosts: ceph_config_admin_nodes
+  gather_facts: false
+  environment:
+    PATH: "{{ fake_ceph_dir }}/bin/{{ inventory_hostname }}:/usr/bin:/bin"
+    FAKE_NODE: "{{ inventory_hostname }}"
+  tasks:
+    - name: Run the admin node checks without failing
+      ansible.builtin.include_role:
+        name: piricloud.toolbox.ceph_config
+        tasks_from: admin_node
+      vars:
+        ceph_config_admin_checks_fatal: false
+
+- name: Check a broken node with fatal checks
+  hosts: node-missing
+  gather_facts: false
+  environment:
+    PATH: "{{ fake_ceph_dir }}/bin/{{ inventory_hostname }}:/usr/bin:/bin"
+    FAKE_NODE: "{{ inventory_hostname }}"
+  tasks:
+    - name: Fatal checks fail the host
+      block:
+        - name: Run the admin node checks (fatal)
+          ansible.builtin.include_role:
+            name: piricloud.toolbox.ceph_config
+            tasks_from: admin_node
+        - name: Record unexpected success
+          ansible.builtin.set_fact:
+            fatal_result: passed
+      rescue:
+        - name: Record failure
+          ansible.builtin.set_fact:
+            fatal_result: failed
+
+- name: Save results
+  hosts: instance
+  gather_facts: false
+  tasks:
+    - name: Write problems per node
+      ansible.builtin.copy:
+        dest: "{{ fake_ceph_dir }}/results.json"
+        content: >-
+          {{ {'nodes': groups['ceph_config_admin_nodes'] | sort,
+              'problems': dict(groups['ceph_config_admin_nodes']
+                               | zip(groups['ceph_config_admin_nodes']
+                                     | map('extract', hostvars, 'ceph_config_admin_problems') | list)),
+              'fatal': hostvars['node-missing'].fatal_result} | to_json }}
+        mode: "0600"

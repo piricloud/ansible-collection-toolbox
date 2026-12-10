@@ -1,0 +1,15 @@
+---
+all:
+  vars:
+    auto_upgrades_unattended: true
+    auto_upgrades_update_package_lists: false
+    auto_upgrades_package_blacklist:
+      - "^docker"
+      - "^python3-(ceph|rados)"
+    auto_upgrades_unattended_options:
+      Remove-Unused-Dependencies: true
+      Mail: root
+    auto_upgrades_needrestart_never_restart:
+      - '^containerd\.service$'
+      - '^docker\.(service|socket)$'
+      - '^kolla-.*\.service$'

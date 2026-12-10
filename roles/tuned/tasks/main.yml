@@ -1,0 +1,49 @@
+---
+- name: Merge declared profiles and select this host's profile
+  ansible.builtin.set_fact:
+    tuned_effective_profiles: "{{ tuned_profiles | combine(tuned_profiles_overrides, recursive=true) }}"
+    tuned_selected_profile: >-
+      {{ tuned_profile if tuned_profile | length > 0
+         else (tuned_group_profiles | selectattr('group', 'in', group_names)
+               | map(attribute='profile') | first | default(tuned_default_profile)) }}
+
+- name: Install TuneD
+  ansible.builtin.include_tasks: install.yml
+  when: tuned_install | bool
+
+- name: Fail without a profile directory
+  ansible.builtin.assert:
+    that: tuned_profiles_dir | length > 0
+    fail_msg: Set tuned_profiles_dir when tuned_install is false (no package version to detect it from).
+    quiet: true
+  when: not tuned_install | bool
+
+- name: Use the configured profile directory
+  ansible.builtin.set_fact:
+    tuned_profiles_dir_effective: "{{ tuned_profiles_dir }}"
+  when: tuned_profiles_dir | length > 0
+
+- name: Validate declared profiles
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Manage profiles
+  ansible.builtin.include_tasks: profiles.yml
+
+- name: Manage tuned-main.conf and the service
+  ansible.builtin.include_tasks: service.yml
+
+- name: Activate the selected profile
+  ansible.builtin.include_tasks: activate.yml
+  when: tuned_selected_profile | length > 0
+
+- name: Remove profiles that are no longer declared
+  ansible.builtin.include_tasks: prune.yml
+  when: tuned_prune | bool
+
+- name: Verify the system against the active profile
+  ansible.builtin.include_tasks: verify.yml
+  when:
+    - tuned_verify | bool
+    - tuned_selected_profile | length > 0
+    # In check mode a pending switch hasn't happened; verifying the old profile tells nothing.
+    - not tuned_activation_pending | default(false)

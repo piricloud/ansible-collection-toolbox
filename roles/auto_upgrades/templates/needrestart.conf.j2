@@ -1,0 +1,22 @@
+# {{ auto_upgrades_marker }}
+# Read by /etc/needrestart/needrestart.conf after its own settings.
+
+# 'l' = list the services that need a restart, restart nothing; 'i' = ask (lists without a TTY).
+# An explicit value also switches off Ubuntu mode, which apt/unattended-upgrades would otherwise
+# use to restart services automatically (LP #2055437, LP #2068543).
+$nrconf{restart} = '{{ auto_upgrades_needrestart_restart }}';
+
+$nrconf{kernelhints} = {{ auto_upgrades_needrestart_kernelhints | int }};
+$nrconf{ucodehints} = {{ auto_upgrades_needrestart_ucodehints | int }};
+
+# Never restart these units, even when needrestart is run with -r a.
+{% for re in auto_upgrades_needrestart_never_restart %}
+$nrconf{override_rc}{qr({{ re }})} = 0;
+{% endfor %}
+
+# Never restart these containers.
+{% for re in auto_upgrades_needrestart_never_restart_containers %}
+$nrconf{override_cont}{qr({{ re }})} = 0;
+{% endfor %}
+
+1;

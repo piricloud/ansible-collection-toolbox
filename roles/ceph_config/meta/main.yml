@@ -1,0 +1,21 @@
+---
+galaxy_info:
+  role_name: ceph_config
+  author: Piri Cloud
+  description: Declaratively manage Ceph config options, cephadm config-checks and mgr modules
+  license: Apache-2.0
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+    - name: EL
+      versions:
+        - "9"
+  galaxy_tags:
+    - ceph
+    - cephadm
+    - storage
+    - configuration
+dependencies: []

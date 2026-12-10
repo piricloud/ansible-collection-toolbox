@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Fake `apt-cache policy <pkg>` for the admin_nodes scenario."""
+import json, os, sys
+node = json.load(open(os.environ["FAKE_NODE_STATE"]))["nodes"][os.environ["FAKE_NODE"]]
+pkg = sys.argv[-1]
+installed = node.get("installed", {}).get(pkg)
+offers = node.get("offers", {}).get(pkg, [])  # [[version, origin], ...], first = candidate
+print("%s:" % pkg)
+print("  Installed: %s" % (installed or "(none)"))
+print("  Candidate: %s" % (offers[0][0] if offers else "(none)"))
+print("  Version table:")
+versions = [v for v, _ in offers]
+for version, origin in offers:
+    print(" %s %s 500" % ("***" if version == installed else "   ", version))
+    print("        500 %s noble-updates/main amd64 Packages" % origin)
+    print("        500 %s noble-security/main amd64 Packages" % origin)
+    if version == installed:
+        print("        100 /var/lib/dpkg/status")
+if installed and installed not in versions:
+    print(" *** %s 100" % installed)
+    print("        100 /var/lib/dpkg/status")

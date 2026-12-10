@@ -1,0 +1,30 @@
+---
+ansible:
+  cfg:
+    defaults:
+      host_key_checking: false
+      stdout_callback: ansible.builtin.default
+  env:
+    FAKE_TUNED_STATE: ${MOLECULE_EPHEMERAL_DIRECTORY}/root/state.json
+    FAKE_TUNED_LOG: ${MOLECULE_EPHEMERAL_DIRECTORY}/root/calls.log
+    FAKE_TUNED_DIRS: ${MOLECULE_EPHEMERAL_DIRECTORY}/root/usr/lib/tuned/profiles:${MOLECULE_EPHEMERAL_DIRECTORY}/root/etc/tuned/profiles
+  executor:
+    backend: ansible-playbook
+    args:
+      ansible_playbook:
+        - --inventory=${MOLECULE_PROJECT_DIRECTORY}/molecule/resources/inventory.yml
+        - --inventory=${MOLECULE_SCENARIO_DIRECTORY}/vars.yml
+  playbooks:
+    prepare: ../resources/prepare.yml
+    destroy: ../resources/destroy.yml
+    converge: converge.yml
+    verify: verify.yml
+
+scenario:
+  name: validation
+  test_sequence:
+    - destroy
+    - prepare
+    - converge
+    - verify
+    - destroy

@@ -1,0 +1,66 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Load results
+      ansible.builtin.set_fact:
+        periodic: "{{ lookup('ansible.builtin.file', auto_upgrades_apt_conf_dir ~ '/99piri-auto-upgrades') }}"
+        uu: "{{ lookup('ansible.builtin.file', auto_upgrades_apt_conf_dir ~ '/52piri-unattended-upgrades') }}"
+        stock: "{{ lookup('ansible.builtin.file', auto_upgrades_apt_conf_dir ~ '/20auto-upgrades') }}"
+        nr: "{{ lookup('ansible.builtin.file', auto_upgrades_needrestart_conf_dir ~ '/50-piri.conf') }}"
+
+    - name: Periodic switches override the stock file, which is left alone
+      ansible.builtin.assert:
+        that:
+          - "'Managed by Ansible (role auto_upgrades)' in periodic"
+          - periodic is search('(?m)^APT::Periodic::Unattended-Upgrade "1";$')
+          - periodic is search('(?m)^APT::Periodic::Update-Package-Lists "0";$')
+          - stock is search('(?m)^APT::Periodic::Unattended-Upgrade "1";$')
+        fail_msg: "{{ periodic }}"
+
+    - name: Unattended-upgrades lists replace the distro lists, never reboot
+      ansible.builtin.assert:
+        that:
+          - uu is search('(?m)^#clear Unattended-Upgrade::Allowed-Origins;\nUnattended-Upgrade::Allowed-Origins \{$')
+          - uu is search('(?m)^\t"\$\{distro_id\}:\$\{distro_codename\}-security";$')
+          - uu is search('(?m)^#clear Unattended-Upgrade::Package-Blacklist;$')
+          - uu is search('(?m)^\t"\^python3-\(ceph\|rados\)";$')
+          - uu is search('(?m)^Unattended-Upgrade::Automatic-Reboot "false";$')
+          - uu is search('(?m)^Unattended-Upgrade::Remove-Unused-Dependencies "true";$')
+          - uu is search('(?m)^Unattended-Upgrade::Mail "root";$')
+        fail_msg: "{{ uu }}"
+
+    - name: Evaluate needrestart.conf (with conf.d) the way needrestart does
+      ansible.builtin.command:
+        argv:
+          - perl
+          - -e
+          - >-
+            our %nrconf; my $c = do { local $/; open my $fh, '<', $ARGV[0] or die; <$fh> };
+            eval $c; die $@ if $@;
+            print "restart=$nrconf{restart}\n";
+            print "rc=$_=$nrconf{override_rc}{$_}\n" for sort keys %{$nrconf{override_rc}};
+            print "cont=$_=$nrconf{override_cont}{$_}\n" for sort keys %{$nrconf{override_cont}};
+            for my $u (qw(kolla-nova_compute-container.service docker.socket containerd.service ssh.service)) {
+              my $hit = grep { $u =~ $_ && !$nrconf{override_rc}{$_} } keys %{$nrconf{override_rc}};
+              print "protected=$u=$hit\n" }
+          - "{{ auto_upgrades_needrestart_main_conf }}"
+        expand_argument_vars: false
+      register: nr_eval
+      changed_when: false
+
+    - name: Needrestart lists only and protects the declared units and all containers
+      ansible.builtin.assert:
+        that:
+          - "'Managed by Ansible (role auto_upgrades)' in nr"
+          - nr_eval.stdout is search('(?m)^restart=l$')
+          # stock entries kept, ours added
+          - nr_eval.stdout is search('(?m)^rc=\(\?\^:\^dbus\)=0$')
+          - nr_eval.stdout is search('(?m)^rc=\(\?\^:\^kolla-\.\*\\\\\.service\$\)=0$')
+          - nr_eval.stdout is search('(?m)^cont=\(\?\^:\.\*\)=0$')
+          - nr_eval.stdout is search('(?m)^protected=kolla-nova_compute-container.service=1$')
+          - nr_eval.stdout is search('(?m)^protected=docker.socket=1$')
+          - nr_eval.stdout is search('(?m)^protected=containerd.service=1$')
+          - nr_eval.stdout is search('(?m)^protected=ssh.service=0$')
+        fail_msg: "{{ nr_eval.stdout }}"

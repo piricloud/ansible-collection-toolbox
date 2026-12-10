@@ -1,0 +1,24 @@
+---
+- name: Run case {{ case.key }}
+  block:
+    - name: Apply role with case {{ case.key }}
+      ansible.builtin.include_role:
+        name: piricloud.toolbox.ceph_config
+      vars:
+        ceph_config_settings: "{{ case.value.ceph_config_settings | default([]) }}"
+        ceph_config_checks: "{{ case.value.ceph_config_checks | default({}) }}"
+        ceph_config_mgr_modules: "{{ case.value.ceph_config_mgr_modules | default({}) }}"
+
+    - name: Record unexpected success
+      ansible.builtin.set_fact:
+        case_results: "{{ case_results | default({}) | combine({case.key: 'no error'}) }}"
+  rescue:
+    - name: Record error message
+      ansible.builtin.set_fact:
+        case_results: "{{ case_results | default({}) | combine({case.key: ansible_failed_result.msg | default('') | string}) }}"
+
+- name: Save case results
+  ansible.builtin.copy:
+    dest: "{{ fake_ceph_dir }}/results.json"
+    content: "{{ case_results | to_json }}"
+    mode: "0600"

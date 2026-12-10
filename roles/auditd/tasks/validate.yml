@@ -1,0 +1,28 @@
+---
+- name: Check the rule blocks
+  ansible.builtin.assert:
+    that:
+      - auditd_effective_rules is mapping
+      - item.value is sequence
+      - item.value is not string
+      - item.value | reject('string') | list | length == 0
+      # Every line is an auditctl option.
+      - item.value | reject('match', '^-') | list | length == 0
+      # Control options are written by the role (auditd_control / auditd_immutable).
+      - item.value | select('match', '^-[DebfriR]( |$)') | list | length == 0
+      - item.value | select('match', '^--backlog_wait_time') | list | length == 0
+    fail_msg: >-
+      auditd rule block '{{ item.key }}' must be a list of auditctl rule lines starting with '-',
+      without -D, -e, -b, -f, -r, -i, -R or --backlog_wait_time (set auditd_control/auditd_immutable instead).
+    quiet: true
+  loop: "{{ auditd_effective_rules | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Check the control settings
+  ansible.builtin.assert:
+    that:
+      - auditd_effective_control.failure | int in [0, 1]
+      - auditd_effective_control.backlog | int > 0
+    fail_msg: auditd_control.failure must be 0 or 1 (2 panics the host); backlog must be positive.
+    quiet: true

@@ -1,0 +1,23 @@
+---
+- name: Set tuned-main.conf options
+  ansible.builtin.lineinfile:
+    path: "{{ tuned_main_conf_path }}"
+    regexp: '^\s*#?\s*{{ tuned_item.key | regex_escape }}\s*='
+    # TuneD writes booleans as 0/1 in its own file.
+    line: >-
+      {{ tuned_item.key }} = {{ (tuned_item.value | int) if tuned_item.value is boolean else tuned_item.value }}
+  loop: "{{ tuned_main_conf | dict2items }}"
+  loop_control:
+    loop_var: tuned_item
+    label: "{{ tuned_item.key }}"
+  notify: Restart tuned
+
+- name: Enable and start TuneD
+  ansible.builtin.systemd_service:
+    name: "{{ tuned_service_name }}"
+    enabled: true
+    state: started
+  when: tuned_manage_service | bool
+
+- name: Apply pending restarts before activating a profile
+  ansible.builtin.meta: flush_handlers

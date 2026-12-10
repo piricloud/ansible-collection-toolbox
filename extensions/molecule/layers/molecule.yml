@@ -1,0 +1,15 @@
+---
+ansible:
+  cfg:
+    defaults:
+      stdout_callback: ansible.builtin.default
+  playbooks:
+    converge: converge.yml
+    verify: verify.yml
+
+scenario:
+  name: layers
+  test_sequence:
+    - syntax
+    - converge
+    - verify

@@ -1,0 +1,110 @@
+---
+- name: Validate profile selection entries
+  ansible.builtin.assert:
+    that: tuned_bad_entries | length == 0
+    fail_msg: "tuned_group_profiles entries need 'group' and 'profile': {{ tuned_bad_entries | to_json }}"
+    quiet: true
+  vars:
+    tuned_bad_entries: >-
+      {{ tuned_group_profiles | rejectattr('group', 'defined') | list
+         + tuned_group_profiles | rejectattr('profile', 'defined') | list }}
+
+- name: Validate profile names and structure
+  ansible.builtin.assert:
+    that:
+      - tuned_bad_names | length == 0
+      - tuned_bad_shapes | length == 0
+    fail_msg: >-
+      Invalid profile name(s): {{ tuned_bad_names | join(', ') or '-' }};
+      profile(s) with a non-string include or sections that aren't {plugin: {option: value}}:
+      {{ tuned_bad_shapes | join(', ') or '-' }}
+    quiet: true
+  vars:
+    tuned_bad_names: "{{ tuned_effective_profiles.keys() | reject('match', '^[A-Za-z0-9][A-Za-z0-9_.-]*$') | list }}"
+    tuned_bad_shapes: >-
+      {%- set ns = namespace(bad=[]) -%}
+      {%- for name, p in tuned_effective_profiles.items() -%}
+        {%- set sections = p.sections | default({}) if p is mapping else none -%}
+        {%- if p is not mapping or p.include | default('') is not string
+              or sections is not mapping
+              or (sections.values() | reject('mapping') | list | length > 0) -%}
+          {%- set ns.bad = ns.bad + [name] -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ ns.bad }}
+
+- name: Reject the bootloader plugin
+  ansible.builtin.assert:
+    that: tuned_bootloader_profiles | length == 0
+    fail_msg: >-
+      Profile(s) {{ tuned_bootloader_profiles | join(', ') }} use the bootloader plugin, which edits the
+      kernel command line. Set tuned_allow_bootloader to true to allow it.
+    quiet: true
+  vars:
+    tuned_bootloader_profiles: >-
+      {{ tuned_effective_profiles | dict2items
+         | selectattr('value.sections.bootloader', 'defined') | map(attribute='key') | list }}
+  when: not tuned_allow_bootloader | bool
+
+- name: Find the profiles shipped with TuneD
+  ansible.builtin.find:
+    paths: "{{ tuned_system_profile_dirs }}"
+    patterns: tuned.conf
+    recurse: true
+    depth: 2
+  register: tuned_system_profile_files
+  check_mode: false
+
+- name: Resolve include chains
+  ansible.builtin.set_fact:
+    tuned_system_profiles: >-
+      {{ tuned_system_profile_files.files | map(attribute='path') | map('dirname')
+         | map('basename') | unique | list }}
+    # {name: {chain: [name, parent, ...], cycle: bool}}; the chain stops at the first
+    # profile that isn't custom (a stock profile or an unknown name).
+    tuned_chains: >-
+      {%- set ns = namespace(out=[]) -%}
+      {%- for name in tuned_effective_profiles -%}
+        {%- set w = namespace(cur=name, chain=[name], cycle=false) -%}
+        {%- for _ in range(tuned_effective_profiles | length) -%}
+          {%- if not w.cycle and w.cur in tuned_effective_profiles -%}
+            {%- set parent = tuned_effective_profiles[w.cur].include | default('') -%}
+            {%- if parent | length == 0 -%}
+              {%- set w.cur = '' -%}
+            {%- elif parent in w.chain -%}
+              {%- set w.chain = w.chain + [parent] -%}
+              {%- set w.cycle = true -%}
+            {%- else -%}
+              {%- set w.chain = w.chain + [parent] -%}
+              {%- set w.cur = parent -%}
+            {%- endif -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- set ns.out = ns.out + [{'key': name, 'value': {'chain': w.chain, 'cycle': w.cycle}}] -%}
+      {%- endfor -%}
+      {{ ns.out | items2dict }}
+
+- name: Validate names, includes and the selected profile
+  ansible.builtin.assert:
+    that:
+      - tuned_clashes | length == 0
+      - tuned_cycles | length == 0
+      - tuned_missing_includes | length == 0
+      - tuned_selected_profile | length == 0 or tuned_selected_profile in tuned_known_profiles
+    fail_msg: >-
+      Custom profile(s) named like a stock profile: {{ tuned_clashes | join(', ') or '-' }};
+      include cycle(s): {{ tuned_cycles | join('; ') or '-' }};
+      unknown include(s): {{ tuned_missing_includes | join(', ') or '-' }};
+      selected profile {{ tuned_selected_profile | default('-', true) }}
+      {{ 'exists' if tuned_selected_profile | length == 0 or tuned_selected_profile in tuned_known_profiles else 'is unknown' }}.
+    quiet: true
+  vars:
+    tuned_known_profiles: "{{ tuned_effective_profiles.keys() | list + tuned_system_profiles }}"
+    tuned_clashes: "{{ tuned_effective_profiles.keys() | select('in', tuned_system_profiles) | list }}"
+    tuned_cycles: >-
+      {{ tuned_chains | dict2items | selectattr('value.cycle') | map(attribute='value.chain')
+         | map('join', ' -> ') | list }}
+    # Includes using TuneD functions/variables (${...}) are resolved by TuneD at load time.
+    tuned_missing_includes: >-
+      {{ tuned_effective_profiles | dict2items | map(attribute='value.include', default='') | select
+         | reject('search', '\$\{') | reject('in', tuned_known_profiles) | unique | list }}

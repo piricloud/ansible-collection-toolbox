@@ -1,0 +1,16 @@
+---
+# A drop-in instead of editing needrestart.conf: the package's conffile stays untouched, so
+# package updates neither ask about it nor replace our settings, and fresh installs and hosts
+# upgraded from 22.04 (old conffiles, *.dpkg-new next to them) behave the same.
+- name: Create the needrestart drop-in directory
+  ansible.builtin.file:
+    path: "{{ auto_upgrades_needrestart_conf_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Write the needrestart drop-in
+  ansible.builtin.template:
+    src: needrestart.conf.j2
+    dest: "{{ auto_upgrades_needrestart_conf_dir }}/{{ auto_upgrades_needrestart_conf_file }}"
+    mode: "0644"
+    validate: "{{ 'perl -c %s' if auto_upgrades_validate | bool else omit }}"

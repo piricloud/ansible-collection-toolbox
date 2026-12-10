@@ -1,0 +1,19 @@
+---
+- name: Read cephadm config-checks
+  ansible.builtin.command:
+    argv: "{{ ceph_config_cli | split + ['cephadm', 'config-check', 'ls', '--format', 'json'] }}"
+  register: ceph_config_checks_ls
+  changed_when: false
+  check_mode: false
+
+- name: Index current config-check states
+  ansible.builtin.set_fact:
+    ceph_config_checks_current: "{{ ceph_config_checks_ls.stdout | from_json | items2dict(key_name='name', value_name='status') }}"
+
+- name: Fail on unknown config-check names
+  ansible.builtin.assert:
+    that: ceph_config_checks.keys() | difference(ceph_config_checks_current.keys()) | length == 0
+    fail_msg: >-
+      Unknown config-check(s) {{ ceph_config_checks.keys() | difference(ceph_config_checks_current.keys()) | join(', ') }};
+      known: {{ ceph_config_checks_current.keys() | join(', ') }}
+    quiet: true

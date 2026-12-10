@@ -1,0 +1,22 @@
+---
+- name: Run tuned-adm verify
+  ansible.builtin.command:
+    argv: "{{ tuned_adm_cli | split + ['verify'] + (['--ignore-missing'] if tuned_verify_ignore_missing | bool else []) }}"
+  register: tuned_verify_result
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Report verification result
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'TuneD verify passed' if tuned_verify_result.rc == 0
+         else 'TuneD verify FAILED (details: /var/log/tuned/tuned.log, grep "verify: failed"): '
+              ~ (tuned_verify_result.stdout_lines | default([]) | join(' ')) }}
+
+- name: Fail on verification mismatch
+  ansible.builtin.fail:
+    msg: "tuned-adm verify failed for {{ tuned_selected_profile }}; see /var/log/tuned/tuned.log on the host."
+  when:
+    - tuned_verify_result.rc != 0
+    - tuned_verify_fail | bool

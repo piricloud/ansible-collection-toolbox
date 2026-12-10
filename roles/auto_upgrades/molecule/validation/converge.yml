@@ -1,0 +1,30 @@
+---
+- name: Converge with invalid input
+  hosts: all
+  gather_facts: false
+  vars:
+    cases:
+      restart_auto:
+        auto_upgrades_needrestart_restart: a
+      reboot_option:
+        auto_upgrades_unattended_options: {Automatic-Reboot: true}
+      blacklist_option:
+        auto_upgrades_unattended_options: {package-blacklist: x}
+      quote_in_blacklist:
+        auto_upgrades_package_blacklist: ['^bad"']
+      no_origins:
+        auto_upgrades_allowed_origins: []
+      perl_syntax:
+        auto_upgrades_needrestart_never_restart: ['^broken(\.service$']
+  tasks:
+    - name: Run each invalid case and record the error
+      ansible.builtin.include_tasks: run_case.yml
+      loop: "{{ cases | dict2items }}"
+      loop_control:
+        loop_var: case
+
+    - name: Save case results
+      ansible.builtin.copy:
+        dest: "{{ fake_root }}/results.json"
+        content: "{{ case_results | to_json }}"
+        mode: "0600"

@@ -1,0 +1,25 @@
+## {{ auditd_marker }}
+## augenrules concatenates /etc/audit/rules.d/*.rules into /etc/audit/audit.rules.
+
+{% if auditd_effective_control.ignore_errors | default(true) | bool %}
+## Keep loading after a failing rule (e.g. a watched path missing on this host).
+-i
+{% endif %}
+-b {{ auditd_effective_control.backlog }}
+--backlog_wait_time {{ auditd_effective_control.backlog_wait_time }}
+-f {{ auditd_effective_control.failure }}
+-r {{ auditd_effective_control.rate }}
+{% for name in auditd_effective_rules | sort %}
+{%   if auditd_effective_rules[name] | length > 0 %}
+
+## {{ name }}
+{%     for line in auditd_effective_rules[name] %}
+{{ line }}
+{%     endfor %}
+{%   endif %}
+{% endfor %}
+{% if auditd_immutable | bool %}
+
+## Lock the rules until reboot.
+-e 2
+{% endif %}

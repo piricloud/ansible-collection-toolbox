@@ -1,0 +1,79 @@
+---
+# Command used to run the Ceph CLI on the target host. Split on whitespace,
+# e.g. "cephadm shell -- ceph" when the host has no ceph binary.
+ceph_config_cli: ceph
+
+# Options whose name matches this regex are treated as secret even without
+# `secret: true` (defense in depth). Set to "" to rely on the flag only.
+ceph_config_secret_regex: '(?i)(password|secret|token|(^|_)key$|access_key)'
+
+# Desired `ceph config` options: list of {who, option, value, secret?}.
+# `who` is a section with an optional mask, e.g. global, osd, client.rgw,
+# osd/host:node1. Entries with `secret: true` are never shown in output.
+# Entries with `exclusive: true` are the only place the option may be set: the
+# role removes it from other sections/masks (e.g. per-OSD osd.N values).
+ceph_config_settings: []
+
+# Same shape as ceph_config_settings; an entry with the same who + option
+# replaces the one from ceph_config_settings, other entries are added.
+ceph_config_settings_overrides: []
+
+# cephadm config-checks to enable (true) or disable (false), by name as
+# listed by `ceph cephadm config-check ls`.
+ceph_config_checks: {}
+
+# Ceph manager modules to enable (true) or disable (false), by name as listed
+# by `ceph mgr module ls`. Always-on modules can't be disabled.
+ceph_config_mgr_modules: {}
+
+# Same shape; entries replace those in ceph_config_mgr_modules.
+ceph_config_mgr_modules_overrides: {}
+
+# Report options set in the cluster config database, and enabled mgr modules,
+# that are not declared above. Nothing is ever removed or disabled.
+ceph_config_report_drift: true
+
+# Regular expressions matched against "<who> <option>"; matching entries are
+# left out of the drift report. Defaults cover only values Ceph and cephadm
+# write themselves, plus per-cluster networks set at bootstrap:
+#   cephadm migration state, dashboard-generated RGW API credentials, the
+#   container image (set by `ceph orch upgrade`), per-daemon RGW frontends,
+#   measured OSD IOPS capacity, autotuned per-host OSD memory targets.
+ceph_config_drift_ignore:
+  - '^mgr mgr/cephadm/migration_current$'
+  - '^mgr mgr/dashboard/RGW_API_(ACCESS|SECRET)_KEY$'
+  - '^global (public|cluster)_network$'
+  - ' container_image$'
+  - '^client\.rgw\.\S+ rgw_frontends$'
+  - '^osd\.\d+ osd_mclock_max_capacity_iops_(hdd|ssd)$'
+  - '^osd/host:\S+ osd_memory_target$'
+
+# Restart orchestrator services whose options changed in this run.
+ceph_config_restart: false
+
+# Restart every mapped service whose who_regex matches a declared `who`,
+# even when nothing changed in this run (e.g. after an apply without restart).
+ceph_config_restart_force: false
+
+# Which orchestrator service to restart when a changed `who` matches:
+# list of {who_regex, service}, e.g. {who_regex: '^client\.rgw', service: rgw.default}.
+ceph_config_restart_map: []
+
+# Admin node checks. When enabled, the role adds every host the cluster labels
+# `ceph_config_admin_label` to the in-memory group `ceph_config_admin_group`; run
+# `tasks_from: admin_node` against that group (see README) to check packages,
+# binaries, versions and the apt repository on each of them. Nothing is installed.
+ceph_config_admin_checks: false
+ceph_config_admin_label: _admin
+ceph_config_admin_group: ceph_config_admin_nodes
+# Map `ceph orch host ls` hostnames to inventory names, e.g. {admin01: localhost}.
+ceph_config_admin_node_aliases: {}
+ceph_config_admin_packages: [cephadm, ceph-common]
+ceph_config_admin_binaries: [ceph, cephadm]
+# Installed package version vs the cluster: full (x.y.z), release (major) or none.
+ceph_config_admin_version_match: full
+# Regex the origin of the version apt would install must match, e.g.
+# 'download\.ceph\.com/debian-tentacle'. Empty: don't check the repository.
+ceph_config_apt_repo_regex: ""
+# Fail the node when problems are found (otherwise report only).
+ceph_config_admin_checks_fatal: true

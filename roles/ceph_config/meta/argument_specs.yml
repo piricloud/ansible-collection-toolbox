@@ -1,0 +1,173 @@
+---
+argument_specs:
+  main:
+    short_description: Manage Ceph config options, cephadm config-checks and mgr modules
+    description:
+      - Compares declared `ceph config` options and cephadm config-checks with the
+        cluster and changes only what differs. Supports check mode.
+      - Runs on a host with an admin keyring (a cephadm `_admin` host).
+    options:
+      ceph_config_cli:
+        type: str
+        default: ceph
+        description: Ceph CLI command, split on whitespace (e.g. "cephadm shell -- ceph").
+      ceph_config_secret_regex:
+        type: str
+        default: '(?i)(password|secret|token|(^|_)key$|access_key)'
+        description: Option names matching this regex are always masked; "" disables.
+      ceph_config_settings:
+        type: list
+        elements: dict
+        default: []
+        description: Desired options.
+        options:
+          who:
+            type: str
+            required: true
+            description: Section with optional mask (global, osd, client.rgw, osd/host:node1).
+          option:
+            type: str
+            required: true
+            description: Option name.
+          value:
+            type: raw
+            required: true
+            description: Option value (string, number or boolean).
+          secret:
+            type: bool
+            default: false
+            description: Hide the value in all output.
+          exclusive:
+            type: bool
+            default: false
+            description: >-
+              Make this the only place the option is set: remove it from every other
+              section and mask (e.g. per-daemon osd.N values) so this value applies.
+      ceph_config_settings_overrides:
+        type: list
+        elements: dict
+        default: []
+        description: Entries replacing ceph_config_settings entries with the same who + option.
+        options:
+          who:
+            type: str
+            required: true
+            description: Section with optional mask.
+          option:
+            type: str
+            required: true
+            description: Option name.
+          value:
+            type: raw
+            required: true
+            description: Option value.
+          secret:
+            type: bool
+            default: false
+            description: Hide the value in all output.
+          exclusive:
+            type: bool
+            default: false
+            description: >-
+              Make this the only place the option is set: remove it from every other
+              section and mask (e.g. per-daemon osd.N values) so this value applies.
+      ceph_config_checks:
+        type: dict
+        default: {}
+        description: Map of cephadm config-check name to enabled (true) or disabled (false).
+      ceph_config_mgr_modules:
+        type: dict
+        default: {}
+        description: Map of mgr module name to enabled (true) or disabled (false).
+      ceph_config_mgr_modules_overrides:
+        type: dict
+        default: {}
+        description: Entries replacing those in ceph_config_mgr_modules.
+      ceph_config_report_drift:
+        type: bool
+        default: true
+        description: Report config options and enabled mgr modules that are not declared.
+      ceph_config_drift_ignore:
+        type: list
+        elements: str
+        default:
+          - '^mgr mgr/cephadm/migration_current$'
+          - '^mgr mgr/dashboard/RGW_API_(ACCESS|SECRET)_KEY$'
+          - '^global (public|cluster)_network$'
+          - ' container_image$'
+          - '^client\.rgw\.\S+ rgw_frontends$'
+          - '^osd\.\d+ osd_mclock_max_capacity_iops_(hdd|ssd)$'
+          - '^osd/host:\S+ osd_memory_target$'
+        description: Regular expressions on "<who> <option>" excluded from the drift report.
+      ceph_config_restart:
+        type: bool
+        default: false
+        description: Restart mapped orchestrator services whose options changed.
+      ceph_config_admin_checks:
+        type: bool
+        default: false
+        description: Add the cluster's admin-labelled hosts to ceph_config_admin_group for the admin_node checks.
+      ceph_config_admin_label:
+        type: str
+        default: _admin
+        description: Host label that marks admin nodes.
+      ceph_config_admin_group:
+        type: str
+        default: ceph_config_admin_nodes
+        description: In-memory inventory group the admin nodes are added to.
+      ceph_config_admin_node_aliases:
+        type: dict
+        default: {}
+        description: Map of `ceph orch host ls` hostname to inventory hostname.
+      ceph_config_restart_force:
+        type: bool
+        default: false
+        description: Restart every mapped service matching a declared `who`, even if nothing changed.
+      ceph_config_restart_map:
+        type: list
+        elements: dict
+        default: []
+        description: Which service to restart for changed options.
+        options:
+          who_regex:
+            type: str
+            required: true
+            description: Regular expression matched against the changed `who`.
+          service:
+            type: str
+            required: true
+            description: Orchestrator service name (see `ceph orch ls`).
+  admin_node:
+    short_description: Check an admin node's Ceph packages, binaries and apt repository
+    description:
+      - Run against the group filled by the main entry point (ceph_config_admin_checks=true).
+      - Read-only; installs nothing.
+    options:
+      ceph_config_cluster_versions:
+        type: list
+        elements: str
+        required: true
+        description: Ceph versions the cluster runs (set by the main entry point on each admin node).
+      ceph_config_admin_packages:
+        type: list
+        elements: str
+        default: [cephadm, ceph-common]
+        description: Packages every admin node must have installed.
+      ceph_config_admin_binaries:
+        type: list
+        elements: str
+        default: [ceph, cephadm]
+        description: Commands every admin node must have in PATH.
+      ceph_config_admin_version_match:
+        type: str
+        choices: [full, release, none]
+        default: full
+        description: Compare installed package versions with the cluster (x.y.z, major, or not at all).
+      ceph_config_apt_repo_regex:
+        type: str
+        default: ""
+        description: Regex the apt origin of each package's candidate version must match; "" skips the check.
+      ceph_config_admin_checks_fatal:
+        type: bool
+        default: true
+        description: Fail the node when problems are found.

@@ -1,0 +1,8 @@
+# {{ auditd_marker }}
+# Copies every audit record to syslog (and so to the journal).
+active = {{ 'yes' if auditd_syslog_plugin | bool else 'no' }}
+direction = out
+path = {{ auditd_syslog_plugin_path }}
+type = always
+args = {{ auditd_syslog_plugin_args }}
+format = string

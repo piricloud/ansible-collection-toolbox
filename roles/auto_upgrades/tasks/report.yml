@@ -1,0 +1,64 @@
+---
+# Read-only. Runs in check mode too, so `--check` doubles as a fleet patch-state audit
+# (a kernel fix installed for months but never booted is a common gap).
+
+# Batch mode only reports; -r l makes sure nothing is restarted whatever the config says.
+- name: Ask needrestart what is outdated
+  ansible.builtin.command:
+    argv: [timeout, "{{ auto_upgrades_report_timeout }}", needrestart, -b, -r, l]
+  register: auto_upgrades_nr
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# "<updates>;<security updates>" on stderr (update-notifier-common).
+- name: Count pending updates
+  ansible.builtin.command:
+    argv: [/usr/lib/update-notifier/apt-check]
+  register: auto_upgrades_apt_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Look for a pending reboot
+  ansible.builtin.stat:
+    path: /run/reboot-required
+  register: auto_upgrades_reboot_required
+
+- name: Read the timer state
+  ansible.builtin.command:
+    argv: [systemctl, is-enabled, "{{ auto_upgrades_timer }}"]
+  register: auto_upgrades_timer_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Report the patch state
+  ansible.builtin.debug:
+    msg: "{{ auto_upgrades_summary }}"
+  vars:
+    nr: "{{ auto_upgrades_nr.stdout | default('') }}"
+    kcur: "{{ nr | regex_findall('(?m)^NEEDRESTART-KCUR: *(.*)$') | first | default('?') }}"
+    kexp: "{{ nr | regex_findall('(?m)^NEEDRESTART-KEXP: *(.*)$') | first | default('?') }}"
+    # 0 unknown, 1 current, 2 ABI-compatible upgrade pending, 3 version upgrade pending
+    ksta: "{{ nr | regex_findall('(?m)^NEEDRESTART-KSTA: *(.*)$') | first | default('0') }}"
+    # 1 current, 2 obsolete microcode loaded
+    ucsta: "{{ nr | regex_findall('(?m)^NEEDRESTART-UCSTA: *(.*)$') | first | default('0') }}"
+    svcs: "{{ nr | regex_findall('(?m)^NEEDRESTART-SVC: *(.*)$') }}"
+    conts: "{{ nr | regex_findall('(?m)^NEEDRESTART-CONT: *(.*)$') }}"
+    updates: "{{ (auto_upgrades_apt_check.stderr | default('')).split(';') }}"
+    auto_upgrades_summary:
+      unattended_upgrades: >-
+        {{ 'on' if auto_upgrades_unattended | bool else 'off' }} (declared),
+        timer {{ auto_upgrades_timer_state.stdout | default('?') }} (now)
+      kernel: >-
+        running {{ kcur }}{{ (', newest installed ' ~ kexp) if ksta in ['2', '3'] else '' }}
+        ({{ {'1': 'current', '2': 'ABI-compatible update pending reboot',
+             '3': 'newer kernel pending reboot'}[ksta] | default('unknown') }})
+      microcode: "{{ 'update pending reboot' if ucsta == '2' else 'current' if ucsta == '1' else 'unknown' }}"
+      reboot_required: "{{ auto_upgrades_reboot_required.stat.exists | default(false) }}"
+      services_outdated: "{{ svcs | length }}{{ (': ' ~ (svcs[:8] | join(' ')) ~ (' ...' if svcs | length > 8 else '')) if svcs else '' }}"
+      containers_outdated: "{{ conts | length }}"
+      pending_updates: >-
+        {{ (updates[0] ~ ' (' ~ updates[1] ~ ' security)') if updates | length == 2 else 'unknown' }}
+      needrestart_error: "{{ auto_upgrades_nr.stderr | default('') | truncate(200) if auto_upgrades_nr.rc | default(0) != 0 else '' }}"

@@ -1,0 +1,18 @@
+---
+galaxy_info:
+  role_name: auto_upgrades
+  author: Piri Cloud
+  description: Manage unattended-upgrades and keep needrestart from restarting services on its own
+  license: Apache-2.0
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+  galaxy_tags:
+    - unattendedupgrades
+    - needrestart
+    - apt
+    - patching
+dependencies: []

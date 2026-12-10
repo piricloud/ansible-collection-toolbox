@@ -1,0 +1,167 @@
+---
+- name: Baseline only
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../../playbooks/vars/baseline.yml
+    - ../../../playbooks/vars/layers.yml
+  tasks:
+    - name: Baseline values reach the role inputs, RGW is off by default
+      ansible.builtin.assert:
+        that:
+          - tuned_profiles['piri-base'].include == 'throughput-performance'
+          - "'^maas' in auto_upgrades_package_blacklist"
+          - ceph_config_settings | selectattr('who', 'equalto', 'client.rgw') | list | length == 0
+
+- name: RGW gate with string booleans
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../../playbooks/vars/baseline.yml
+    - ../../../playbooks/vars/layers.yml
+  vars:
+    enable_ceph_rgw: "yes"
+    ceph_rgw_swift_account_in_url: "no"
+    kolla_internal_vip_address: 192.0.2.10
+    ceph_rgw_keystone_password: test-password
+    rgw_entries: "{{ ceph_config_settings | selectattr('who', 'equalto', 'client.rgw') | list }}"
+    rgw: "{{ dict(rgw_entries | map(attribute='option') | zip(rgw_entries)) }}"
+  tasks:
+    - name: RGW Keystone settings are added
+      ansible.builtin.assert:
+        that:
+          - rgw.rgw_keystone_url.value == 'http://192.0.2.10:5000'
+          - rgw.rgw_keystone_admin_password.secret
+          - rgw.rgw_swift_account_in_url.value is sameas false
+
+- name: RGW gate switched off
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../../playbooks/vars/baseline.yml
+    - ../../../playbooks/vars/layers.yml
+  vars:
+    enable_ceph_rgw: "yes"
+    ceph_config_rgw_keystone: false
+    kolla_internal_vip_address: 192.0.2.10
+    ceph_rgw_keystone_password: test-password
+  tasks:
+    - name: No RGW entries
+      ansible.builtin.assert:
+        that: ceph_config_settings | selectattr('who', 'equalto', 'client.rgw') | list | length == 0
+
+- name: Common and region order
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../../playbooks/vars/baseline.yml
+    - ../../../playbooks/vars/layers.yml
+  vars:
+    tuned_profiles_common: {piri-base: {sections: {sysctl: {kernel.panic: 20}}}}
+    tuned_profiles_region: {piri-base: {sections: {sysctl: {kernel.panic: 30}}}}
+  tasks:
+    - name: Region beats common, other baseline keys stay
+      ansible.builtin.assert:
+        that:
+          - tuned_profiles['piri-base'].sections.sysctl['kernel.panic'] == 30
+          - tuned_profiles['piri-base'].sections.sysctl['net.ipv4.tcp_mtu_probing'] == 1
+          - tuned_profiles['piri-base'].include == 'throughput-performance'
+
+- name: Null removal
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../../playbooks/vars/baseline.yml
+    - ../../../playbooks/vars/layers.yml
+  vars:
+    tuned_profiles_region: {piri-hci: {sections: {sysctl: {net.ipv4.tcp_rmem: null}}}}
+    auto_upgrades_package_blacklist_common: [{remove: '^maas'}]
+    ceph_config_mgr_modules_region: {nfs: null}
+  tasks:
+    - name: Null values and remove items drop lower-layer entries
+      ansible.builtin.assert:
+        that:
+          - "'net.ipv4.tcp_rmem' not in tuned_profiles['piri-hci'].sections.sysctl"
+          - "'net.ipv4.tcp_wmem' in tuned_profiles['piri-hci'].sections.sysctl"
+          - "'^maas' not in auto_upgrades_package_blacklist"
+          - "'^docker' in auto_upgrades_package_blacklist"
+          - "'nfs' not in ceph_config_mgr_modules"
+          - ceph_config_mgr_modules.cephadm
+
+- name: Host beats region
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../../playbooks/vars/baseline.yml
+    - ../../../playbooks/vars/layers.yml
+  vars:
+    auto_upgrades_unattended_region: true
+    auto_upgrades_unattended_host: false
+  tasks:
+    - name: Host var wins
+      ansible.builtin.assert:
+        that: auto_upgrades_unattended is sameas false
+
+- name: Null removes an auditd block in the common layer
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../../playbooks/vars/baseline.yml
+    - ../../../playbooks/vars/layers.yml
+  vars:
+    auditd_rules_common: {43-modules: null}
+  tasks:
+    - name: Block is removed, others stay
+      ansible.builtin.assert:
+        that:
+          - "'43-modules' not in auditd_rules"
+          - "'30-exec' in auditd_rules"
+
+- name: Null and empty list remove auditd blocks in the region layer
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../../playbooks/vars/baseline.yml
+    - ../../../playbooks/vars/layers.yml
+  vars:
+    auditd_rules_region: {44-config: null, 41-ssh: []}
+  tasks:
+    - name: Null drops the block, an empty list is kept and renders nothing
+      ansible.builtin.assert:
+        that:
+          - "'44-config' not in auditd_rules"
+          - auditd_rules['41-ssh'] == []
+          - "'30-exec' in auditd_rules"
+          - auditd_rules_overrides == {}
+
+- name: Null removes a Ceph setting in the common layer
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../../playbooks/vars/baseline.yml
+    - ../../../playbooks/vars/layers.yml
+  vars:
+    enable_ceph_rgw: true
+    kolla_internal_vip_address: 192.0.2.10
+    ceph_rgw_keystone_password: test-password
+    ceph_config_common:
+      - {who: client.rgw, option: rgw_enable_usage_log, value: null}
+      - {who: osd, option: osd_mclock_profile, value: balanced}
+    options: "{{ ceph_config_settings | map(attribute='option') | list }}"
+    mclock: "{{ ceph_config_settings | selectattr('option', 'equalto', 'osd_mclock_profile') | list }}"
+  tasks:
+    - name: Setting is dropped, another is replaced
+      ansible.builtin.assert:
+        that:
+          - "'rgw_enable_usage_log' not in options"
+          - mclock | length == 1
+          - mclock[0].value == 'balanced'

@@ -1,0 +1,49 @@
+---
+- name: Read installed Ceph packages
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, "-f=${Status}|${Version}", "{{ item }}"]
+  loop: "{{ ceph_config_admin_packages }}"
+  register: ceph_config_admin_dpkg
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Look for Ceph commands in PATH
+  ansible.builtin.command:
+    argv: [sh, -c, 'command -v "$1"', sh, "{{ item }}"]
+  loop: "{{ ceph_config_admin_binaries }}"
+  register: ceph_config_admin_which
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Read apt policy for Ceph packages
+  ansible.builtin.command:
+    argv: [apt-cache, policy, "{{ item }}"]
+  loop: "{{ ceph_config_admin_packages if ceph_config_apt_repo_regex else [] }}"
+  register: ceph_config_admin_policy
+  changed_when: false
+  check_mode: false
+
+- name: Compute admin node problems
+  ansible.builtin.set_fact:
+    ceph_config_admin_problems: >-
+      {{ dict(ceph_config_admin_dpkg.results | map(attribute='item')
+              | zip(ceph_config_admin_dpkg.results))
+         | piricloud.toolbox.ceph_config_admin_problems(
+             dict(ceph_config_admin_which.results | map(attribute='item')
+                  | zip(ceph_config_admin_which.results | map(attribute='rc'))),
+             dict(ceph_config_admin_policy.results | default([]) | map(attribute='item')
+                  | zip(ceph_config_admin_policy.results | default([]) | map(attribute='stdout'))),
+             ceph_config_cluster_versions, ceph_config_apt_repo_regex, ceph_config_admin_version_match) }}
+
+- name: Admin node problems
+  ansible.builtin.debug:
+    msg: "{{ ceph_config_admin_problems if ceph_config_admin_problems else 'none' }}"
+
+- name: Fail on admin node problems
+  ansible.builtin.assert:
+    that: ceph_config_admin_problems | length == 0
+    fail_msg: "{{ ceph_config_admin_problems | join('; ') }}"
+    quiet: true
+  when: ceph_config_admin_checks_fatal | bool
