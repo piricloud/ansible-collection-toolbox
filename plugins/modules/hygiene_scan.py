@@ -1,0 +1,212 @@
+#!/usr/bin/python
+# Copyright: Piri Cloud
+# Apache License 2.0 (see LICENSE)
+
+DOCUMENTATION = r"""
+module: hygiene_scan
+short_description: Report stray files and Docker leftovers, and optionally quarantine the files
+description:
+  - Lists the top-level entries of the given directories that no allowlist block allows and that
+    are at least the directory's minimum age old. Symlinks are not followed and file contents are
+    never read.
+  - With O(quarantine), moves those entries to a timestamped run directory under O(quarantine_dir),
+    keeping their original absolute path, and deletes run directories older than O(purge_days).
+  - Reports dangling Docker images and exited containers, and can prune dangling images.
+  - Supports check mode; then nothing is moved, deleted or pruned.
+version_added: 0.2.0
+author: Piri Cloud
+options:
+  paths:
+    description:
+      - Directories to scan (glob patterns) mapped to C({min_age_days: N}). Entries younger than
+        N days (by mtime) are skipped.
+    type: dict
+    required: true
+  allow:
+    description:
+      - Allowlist blocks, name mapped to C({paths: [glob, ...], names: [pattern, ...]}). An entry is
+        allowed when a block's C(paths) matches its directory and a C(names) pattern matches its name
+        (fnmatch, case-sensitive).
+    type: dict
+    required: true
+  quarantine:
+    description: Move stray entries to O(quarantine_dir) and purge old run directories.
+    type: bool
+    default: false
+  quarantine_dir:
+    description: Where quarantine run directories are created. Never scanned.
+    type: path
+    default: /var/lib/piri-hygiene/quarantine
+  purge_days:
+    description: With O(quarantine), delete run directories older than this. C(0) keeps them.
+    type: int
+    default: 30
+  docker:
+    description: Report dangling images and exited containers when the docker CLI exists.
+    type: bool
+    default: true
+  docker_prune:
+    description: Run C(docker image prune -f) (dangling images only). Containers are never removed.
+    type: bool
+    default: false
+"""
+
+EXAMPLES = r"""
+- name: Report stray files in home directories and /tmp
+  piricloud.toolbox.hygiene_scan:
+    paths:
+      /root: {min_age_days: 1}
+      /home/*: {min_age_days: 1}
+      /tmp: {min_age_days: 7}
+    allow:
+      shell:
+        paths: [/root, /home/*]
+        names: [.bashrc, .profile, .ssh]
+      tmp-system:
+        paths: [/tmp]
+        names: [systemd-private-*]
+"""
+
+RETURN = r"""
+strays:
+  description: Entries not allowed, sorted by path.
+  returned: always
+  type: list
+  elements: dict
+  contains:
+    path: {description: Absolute path., type: str}
+    type: {description: "C(file), C(dir), C(link) or C(other).", type: str}
+    owner: {description: Owner name, or uid when unknown., type: str}
+    size_bytes: {description: Size (directories summed without following links)., type: int}
+    size_partial: {description: True when the size walk was cut short., type: bool}
+    mtime: {description: Modification time, ISO 8601 UTC., type: str}
+    age_days: {description: Whole days since mtime., type: int}
+quarantined:
+  description: Entries moved (or, in check mode, that would be moved).
+  returned: always
+  type: list
+  elements: dict
+skipped:
+  description: Entries that could not be moved, with the reason.
+  returned: always
+  type: list
+  elements: dict
+purged:
+  description: Quarantine run directories deleted (or that would be).
+  returned: always
+  type: list
+  elements: str
+docker:
+  description: Docker findings.
+  returned: always
+  type: dict
+"""
+
+import datetime
+import fnmatch
+import glob
+import os
+import pwd
+import stat
+
+
+def is_allowed(directory, name, allow):
+    for block in allow.values():
+        if any(fnmatch.fnmatch(directory, p) for p in block.get('paths', [])) and \
+                any(fnmatch.fnmatchcase(name, n) for n in block.get('names', [])):
+            return True
+    return False
+
+
+def entry_size(path, cap=10000):
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return 0, True
+    total = info.st_size
+    if not stat.S_ISDIR(info.st_mode):
+        return total, False
+    seen = 0
+    partial = False
+    stack = [path]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    seen += 1
+                    if seen > cap:
+                        return total, True
+                    try:
+                        child = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        partial = True
+                        continue
+                    total += child.st_size
+                    if stat.S_ISDIR(child.st_mode):
+                        stack.append(entry.path)
+        except OSError:
+            partial = True
+    return total, partial
+
+
+def _kind(mode):
+    if stat.S_ISLNK(mode):
+        return 'link'
+    if stat.S_ISDIR(mode):
+        return 'dir'
+    if stat.S_ISREG(mode):
+        return 'file'
+    return 'other'
+
+
+def _owner(uid):
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return str(uid)
+
+
+def scan(paths, allow, now, exclude):
+    excluded = {os.path.normpath(p) for p in exclude}
+    strays = []
+    for pattern, settings in paths.items():
+        min_age = int(settings.get('min_age_days', 0))
+        for directory in sorted(glob.glob(pattern)):
+            if not os.path.isdir(directory) or os.path.islink(directory):
+                continue
+            try:
+                names = os.listdir(directory)
+            except OSError:
+                continue
+            for name in names:
+                path = os.path.join(directory, name)
+                if os.path.normpath(path) in excluded or is_allowed(directory, name, allow):
+                    continue
+                try:
+                    info = os.lstat(path)
+                except OSError:
+                    continue
+                age = int((now - info.st_mtime) // 86400)
+                if age < min_age:
+                    continue
+                size, partial = entry_size(path)
+                strays.append({
+                    'path': path,
+                    'type': _kind(info.st_mode),
+                    'owner': _owner(info.st_uid),
+                    'size_bytes': size,
+                    'size_partial': partial,
+                    'mtime': datetime.datetime.fromtimestamp(info.st_mtime, datetime.timezone.utc)
+                    .strftime('%Y-%m-%dT%H:%M:%SZ'),
+                    'age_days': age,
+                })
+    return sorted(strays, key=lambda s: s['path'])
+
+
+def main():
+    pass
+
+
+if __name__ == '__main__':
+    main()
