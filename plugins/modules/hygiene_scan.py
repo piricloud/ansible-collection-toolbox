@@ -107,6 +107,7 @@ import fnmatch
 import glob
 import os
 import pwd
+import shutil
 import stat
 
 
@@ -202,6 +203,58 @@ def scan(paths, allow, now, exclude):
                     'age_days': age,
                 })
     return sorted(strays, key=lambda s: s['path'])
+
+
+def run_dir(quarantine_dir, now, check):
+    stamp = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    path = os.path.join(quarantine_dir, stamp)
+    suffix = 0
+    while os.path.lexists(path):
+        suffix += 1
+        path = os.path.join(quarantine_dir, '%s-%d' % (stamp, suffix))
+    if not check:
+        os.makedirs(quarantine_dir, mode=0o700, exist_ok=True)
+        os.mkdir(path, 0o700)
+    return path
+
+
+def quarantine(strays, target, check):
+    moved, skipped = [], []
+    for item in strays:
+        path = item['path']
+        dest = os.path.join(target, path.lstrip('/'))
+        if not os.path.lexists(path):
+            skipped.append({'path': path, 'reason': 'no longer exists'})
+            continue
+        if os.path.ismount(path):
+            skipped.append({'path': path, 'reason': 'mount point'})
+            continue
+        if not check:
+            try:
+                os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+                shutil.move(path, dest)
+            except OSError as error:
+                skipped.append({'path': path, 'reason': str(error)})
+                continue
+        moved.append({'path': path, 'dest': dest})
+    return moved, skipped
+
+
+def purge(quarantine_dir, days, now, check):
+    if days <= 0 or not os.path.isdir(quarantine_dir):
+        return []
+    purged = []
+    for name in sorted(os.listdir(quarantine_dir)):
+        path = os.path.join(quarantine_dir, name)
+        try:
+            info = os.lstat(path)
+        except OSError:
+            continue
+        if stat.S_ISDIR(info.st_mode) and now - info.st_mtime > days * 86400:
+            if not check:
+                shutil.rmtree(path)
+            purged.append(path)
+    return purged
 
 
 def main():

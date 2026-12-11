@@ -3,7 +3,7 @@ import os
 import pytest
 
 import hygiene_scan
-from hygiene_scan import entry_size, is_allowed, scan
+from hygiene_scan import entry_size, is_allowed, purge, quarantine, run_dir, scan
 
 DAY = 86400
 NOW = 1_800_000_000.0
@@ -114,3 +114,82 @@ def test_entry_size_cap(tmp_path):
         make(top / str(index), 0)
     assert entry_size(str(top), cap=5)[1] is True
     assert entry_size(str(top))[1] is False
+
+
+def stray(path):
+    return {'path': str(path)}
+
+
+def test_quarantine_moves_to_original_path_layout(tmp_path):
+    source = make(tmp_path / 'tmp' / 'a.txt', 10)
+    source.chmod(0o640)
+    target = str(tmp_path / 'q' / 'run')
+    moved, skipped = quarantine([stray(source)], target, False)
+    dest = tmp_path / 'q' / 'run' / str(source).lstrip('/')
+    assert moved == [{'path': str(source), 'dest': str(dest)}]
+    assert skipped == []
+    assert not source.exists()
+    assert dest.read_bytes() == b'x'
+    assert oct(dest.stat().st_mode & 0o777) == '0o640'
+    assert dest.stat().st_mtime == NOW - 10 * DAY
+
+
+def test_quarantine_odd_names_and_dirs(tmp_path):
+    odd = make(tmp_path / 'home' / 'NXM_OF_VLAN_TCI[],load:0x285-', 10)
+    tree = make(tmp_path / 'home' / 'probe', 10, directory=True)
+    make(tree / 'after' / 'ip.txt', 10)
+    target = tmp_path / 'q' / 'run'
+    moved, skipped = quarantine([stray(odd), stray(tree)], str(target), False)
+    assert len(moved) == 2 and skipped == []
+    assert (target / str(odd).lstrip('/')).is_file()
+    assert (target / str(tree).lstrip('/') / 'after' / 'ip.txt').is_file()
+
+
+def test_quarantine_check_mode_changes_nothing(tmp_path):
+    source = make(tmp_path / 'tmp' / 'a.txt', 10)
+    target = tmp_path / 'q' / 'run'
+    moved, skipped = quarantine([stray(source)], str(target), True)
+    assert [m['path'] for m in moved] == [str(source)]
+    assert source.exists()
+    assert not (tmp_path / 'q').exists()
+
+
+def test_quarantine_vanished_entry_is_skipped(tmp_path):
+    source = make(tmp_path / 'tmp' / 'a.txt', 10)
+    source.unlink()
+    moved, skipped = quarantine([stray(source)], str(tmp_path / 'q' / 'run'), False)
+    assert moved == []
+    assert skipped[0]['path'] == str(source)
+    assert skipped[0]['reason']
+
+
+def test_quarantine_skips_mount_points(tmp_path, monkeypatch):
+    source = make(tmp_path / 'tmp' / 'mnt', 10, directory=True)
+    monkeypatch.setattr(hygiene_scan.os.path, 'ismount', lambda p: p == str(source))
+    moved, skipped = quarantine([stray(source)], str(tmp_path / 'q' / 'run'), False)
+    assert moved == [] and skipped[0]['reason'] == 'mount point'
+    assert source.exists()
+
+
+def test_run_dir_unique_in_same_second(tmp_path):
+    first = run_dir(str(tmp_path / 'q'), NOW, False)
+    second = run_dir(str(tmp_path / 'q'), NOW, False)
+    assert first != second
+    assert second == first + '-1'
+    assert oct(os.stat(first).st_mode & 0o777) == '0o700'
+
+
+def test_run_dir_check_mode_creates_nothing(tmp_path):
+    path = run_dir(str(tmp_path / 'q'), NOW, True)
+    assert path.endswith('Z') and not (tmp_path / 'q').exists()
+
+
+def test_purge_only_old_run_dirs(tmp_path):
+    base = tmp_path / 'q'
+    old = make(base / '20260101T000000Z', 40, directory=True)
+    new = make(base / '20260201T000000Z', 5, directory=True)
+    assert purge(str(base), 0, NOW, False) == []
+    assert purge(str(base), 30, NOW, True) == [str(old)] and old.exists()
+    assert purge(str(base), 30, NOW, False) == [str(old)]
+    assert not old.exists() and new.exists()
+    assert purge(str(tmp_path / 'missing'), 30, NOW, False) == []
