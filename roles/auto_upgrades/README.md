@@ -34,9 +34,9 @@ Nothing is restarted or rebooted by the role.
 
 - Ubuntu 22.04 or 24.04 (apt, needrestart, unattended-upgrades, update-notifier-common for the
   pending-update count).
-- Ansible 2.18+, become.
+- ansible-core 2.18 or newer, become.
 
-## Role variables
+## Role Variables
 
 See `defaults/main.yml` and `meta/argument_specs.yml`. The main ones:
 
@@ -50,7 +50,11 @@ See `defaults/main.yml` and `meta/argument_specs.yml`. The main ones:
 | `auto_upgrades_needrestart_never_restart` | `[]` | Units never restarted (Perl regexes) |
 | `auto_upgrades_report` / `auto_upgrades_verify` | `true` | Report / post-apply check |
 
-## Example
+## Dependencies
+
+None.
+
+## Example Playbook
 
 ```yaml
 - hosts: all
@@ -68,16 +72,16 @@ See `defaults/main.yml` and `meta/argument_specs.yml`. The main ones:
 
 ## Testing
 
+The scenarios run against a fake file tree, so no containers are needed.
+
 ```bash
-cd roles/auto_upgrades
-molecule test -s default      # renders into a fake root, idempotence, evaluates needrestart.conf with perl
-molecule test -s validation   # invalid input is rejected before anything is written
-ansible-lint
+tests/molecule.sh auto_upgrades [<scenario>]
 ```
 
-Don't set or clear `MOLECULE_*` environment variables when running the tests: with an empty
-`MOLECULE_EPHEMERAL_DIRECTORY` molecule uses the current directory as its scratch directory and
-deletes it at the end of the run.
+| Scenario | Covers |
+|---|---|
+| `default` | renders into a fake root; idempotence; evaluates `needrestart.conf` with perl |
+| `validation` | invalid input is rejected before anything is written |
 
 ## References
 
@@ -85,3 +89,7 @@ deletes it at the end of the run.
 - [LP #2068543](https://bugs.launchpad.net/ubuntu/+source/needrestart/+bug/2068543) – explicit `$nrconf{restart}` disables Ubuntu mode
 - [LP #2084571](https://bugs.launchpad.net/ubuntu/+source/needrestart/+bug/2084571) – containers are not restarted from apt; systemd units are
 - `apt.conf(5)` (`#clear`), unattended-upgrades `README.md` (Package-Blacklist regexes), `needrestart(1)` batch mode
+
+## License
+
+Apache-2.0

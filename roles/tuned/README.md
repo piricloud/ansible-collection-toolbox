@@ -32,7 +32,7 @@ stops after the package task in check mode.
 - TuneD 2.15 or newer. Custom profiles go to `/etc/tuned/<name>/` before 2.23 and to
   `/etc/tuned/profiles/<name>/` from 2.23 on (detected from the installed package).
 
-## Role variables
+## Role Variables
 
 | Variable | Default | Description |
 |---|---|---|
@@ -59,20 +59,11 @@ Profile values: `true`/`false` are written as `true`/`false`, and everything els
 Section names are TuneD plugin names (`sysctl`, `vm`, `cpu`, `disk`, `net`, `sysfs`,
 `scheduler`, `variables`, ...); see tuned.conf(5) and `/usr/lib/tuned/*/tuned.conf`.
 
-## Things to know
+## Dependencies
 
-- **sysctl precedence**: with `reapply_sysctl = 1` (the default), TuneD re-applies
-  `/etc/sysctl.d` and `/etc/sysctl.conf` after its own `[sysctl]` values, so system files win.
-  Change a sysctl at the source that already owns it (another tool or package) rather than in a
-  profile. `tuned-adm verify` then reports the overridden values as mismatches.
-- **Kernel command line**: the `bootloader` plugin needs `/etc/grub.d/00_tuned`. It is rejected by
-  default so it can't fight with whatever owns the kernel command line.
-- **Dynamic tuning**: TuneD 2.22 and newer default to `dynamic_tuning = 0`. Older packages (Ubuntu
-  jammy 2.15, noble 2.21) ship `1`. Set it in `tuned_main_conf` for consistent static tuning.
-- **Upgrading across TuneD 2.23** moves the custom profile directory. Profiles left in the old
-  location are not pruned automatically.
+None.
 
-## Example playbook
+## Example Playbook
 
 ```yaml
 - hosts: baremetal
@@ -98,25 +89,32 @@ Section names are TuneD plugin names (`sysctl`, `vm`, `cpu`, `disk`, `net`, `sys
           dynamic_tuning: false
 ```
 
+## Notes
+
+- **sysctl precedence**: with `reapply_sysctl = 1` (the default), TuneD re-applies
+  `/etc/sysctl.d` and `/etc/sysctl.conf` after its own `[sysctl]` values, so system files win.
+  Change a sysctl at the source that already owns it (another tool or package) rather than in a
+  profile. `tuned-adm verify` then reports the overridden values as mismatches.
+- **Kernel command line**: the `bootloader` plugin needs `/etc/grub.d/00_tuned`. It is rejected by
+  default so it can't fight with whatever owns the kernel command line.
+- **Dynamic tuning**: TuneD 2.22 and newer default to `dynamic_tuning = 0`. Older packages (Ubuntu
+  jammy 2.15, noble 2.21) ship `1`. Set it in `tuned_main_conf` for consistent static tuning.
+- **Upgrading across TuneD 2.23** moves the custom profile directory. Profiles left in the old
+  location are not pruned automatically.
+
 ## Testing
 
-Molecule scenarios run against a fake `tuned-adm` (`molecule/resources/fake-tuned-adm`) and a
-fake file tree, so no root, container or TuneD install is needed:
-
-- `default`: render, prune, tuned-main.conf, group selection, idempotence.
-- `reapply`: reapply only when the selected profile's chain changes; check mode applies nothing;
-  host pin.
-- `validation`: every invalid input fails before any change.
+The scenarios run against a fake `tuned-adm`, so no containers are needed.
 
 ```bash
-pip install ansible-core molecule ansible-lint yamllint
-molecule test --all
-ansible-lint
+tests/molecule.sh tuned [<scenario>]
 ```
 
-Run molecule from the role directory, and never set `MOLECULE_EPHEMERAL_DIRECTORY` to an empty
-value. Molecule then uses the role directory as its scratch directory, and its cleanup deletes
-the role's files.
+| Scenario | Covers |
+|---|---|
+| `default` | render, prune, tuned-main.conf, group selection, idempotence |
+| `reapply` | reapply only when the selected profile's chain changes; check mode applies nothing; host pin |
+| `validation` | every invalid input fails before any change |
 
 ## References
 

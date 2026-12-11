@@ -22,7 +22,7 @@ Values marked `secret: true` never appear in output, diffs or error messages.
 - Ceph with the cephadm orchestrator. CLI output formats checked against Ceph 19.2 (Squid)
   and 20.2 (Tentacle).
 
-## Role variables
+## Role Variables
 
 | Variable | Default | Description |
 |---|---|---|
@@ -69,34 +69,11 @@ without a restart, use `ceph_config_restart_force=true` (or `ceph orch restart <
 | `ceph_config_mgr_modules_drift` | Enabled mgr modules that aren't declared (always-on modules excluded). |
 | `ceph_config_restart_services` | Services that need a restart for this run's changes. |
 
-## Admin node checks
+## Dependencies
 
-With `ceph_config_admin_checks: true`, the main entry point reads the hosts the cluster labels
-`_admin` (`ceph orch host ls --label _admin`) and adds them to the in-memory group
-`ceph_config_admin_nodes` (`ceph_config_admin_node_aliases` maps cluster hostnames to inventory
-names). A second play runs `tasks_from: admin_node` on that group. It is read-only and checks:
+None.
 
-- `ceph_config_admin_packages` (`cephadm`, `ceph-common`) are installed (`dpkg-query`);
-- `ceph_config_admin_binaries` (`ceph`, `cephadm`) are in `PATH`;
-- installed versions match the cluster (`ceph versions`): `ceph_config_admin_version_match`
-  `full` (x.y.z), `release` (major) or `none`;
-- the version apt would install comes from a repository matching `ceph_config_apt_repo_regex`
-  (`apt-cache policy`), e.g. `download\.ceph\.com/debian-tentacle`.
-
-Problems are printed per node (fact `ceph_config_admin_problems`) and fail the node unless
-`ceph_config_admin_checks_fatal: false`. Debian/Ubuntu only.
-
-```yaml
-- name: Check Ceph admin nodes
-  hosts: ceph_config_admin_nodes
-  gather_facts: false
-  tasks:
-    - ansible.builtin.include_role:
-        name: piricloud.toolbox.ceph_config
-        tasks_from: admin_node
-```
-
-## Example playbook
+## Example Playbook
 
 ```yaml
 - name: Manage Ceph settings
@@ -134,15 +111,41 @@ ansible-playbook site.yml -e ceph_config_restart=true   # apply and restart serv
 ansible-playbook site.yml -e ceph_config_restart_force=true  # restart all mapped services (changes applied earlier)
 ```
 
+## Notes
+
+### Admin node checks
+
+With `ceph_config_admin_checks: true`, the main entry point reads the hosts the cluster labels
+`_admin` (`ceph orch host ls --label _admin`) and adds them to the in-memory group
+`ceph_config_admin_nodes` (`ceph_config_admin_node_aliases` maps cluster hostnames to inventory
+names). A second play runs `tasks_from: admin_node` on that group. It is read-only and checks:
+
+- `ceph_config_admin_packages` (`cephadm`, `ceph-common`) are installed (`dpkg-query`);
+- `ceph_config_admin_binaries` (`ceph`, `cephadm`) are in `PATH`;
+- installed versions match the cluster (`ceph versions`): `ceph_config_admin_version_match`
+  `full` (x.y.z), `release` (major) or `none`;
+- the version apt would install comes from a repository matching `ceph_config_apt_repo_regex`
+  (`apt-cache policy`), e.g. `download\.ceph\.com/debian-tentacle`.
+
+Problems are printed per node (fact `ceph_config_admin_problems`) and fail the node unless
+`ceph_config_admin_checks_fatal: false`. Debian/Ubuntu only.
+
+```yaml
+- name: Check Ceph admin nodes
+  hosts: ceph_config_admin_nodes
+  gather_facts: false
+  tasks:
+    - ansible.builtin.include_role:
+        name: piricloud.toolbox.ceph_config
+        tasks_from: admin_node
+```
+
 ## Testing
 
-Molecule scenarios run against a fake `ceph` CLI (`molecule/resources/fake-ceph`), so no
-cluster or containers are needed:
+The scenarios run against a fake `ceph` CLI, so no containers are needed.
 
 ```bash
-pip install ansible-core molecule ansible-lint yamllint
-molecule test --all
-ansible-lint
+tests/molecule.sh ceph_config [<scenario>]
 ```
 
 | Scenario | Covers |

@@ -20,18 +20,12 @@ move the files aside.
 Every host with findings prints its lines; a fleet summary follows. Check mode (`--check`) shows
 what quarantine, purge and prune would do without changing anything.
 
-## Restore
-
-```bash
-sudo mv /var/lib/piri-hygiene/quarantine/<run>/<original path> <original path>
-```
-
 ## Requirements
 
 - Ubuntu 22.04 or 24.04, Python 3 on the host (standard library only).
-- Ansible 2.18+, become.
+- ansible-core 2.18 or newer, become.
 
-## Role variables
+## Role Variables
 
 | Variable | Default | Description |
 |---|---|---|
@@ -46,7 +40,11 @@ sudo mv /var/lib/piri-hygiene/quarantine/<run>/<original path> <original path>
 The collection's `hygiene` playbook fills `hygiene_paths` and `hygiene_allow` from the Piri
 baseline and the `_common`/`_region`/`_host` layers.
 
-## Example
+## Dependencies
+
+None.
+
+## Example Playbook
 
 ```yaml
 - hosts: baremetal
@@ -62,3 +60,27 @@ baseline and the `_common`/`_region`/`_host` layers.
           shell: {paths: [/root], names: [.bashrc, .profile, .ssh]}
           tmp-system: {paths: [/tmp], names: [systemd-private-*]}
 ```
+
+## Notes
+
+### Restore
+
+```bash
+sudo mv /var/lib/piri-hygiene/quarantine/<run>/<original path> <original path>
+```
+
+## Testing
+
+The scenarios run against a fake file tree and a fake `docker`, so no containers are needed.
+
+```bash
+tests/molecule.sh hygiene [<scenario>]
+```
+
+| Scenario | Covers |
+|---|---|
+| `default` | report in check mode, quarantine, idempotence; a second scan finds nothing |
+
+## License
+
+Apache-2.0

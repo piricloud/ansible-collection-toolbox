@@ -25,9 +25,9 @@ stops after the package task in check mode.
 ## Requirements
 
 - Ubuntu 22.04 or 24.04 (apt). On 24.04, `audisp-syslog` comes with the `auditd` package.
-- Ansible 2.18+, become.
+- ansible-core 2.18 or newer, become.
 
-## Role variables
+## Role Variables
 
 See `defaults/main.yml` and `meta/argument_specs.yml`. The main ones:
 
@@ -43,7 +43,11 @@ See `defaults/main.yml` and `meta/argument_specs.yml`. The main ones:
 | `auditd_sshd_log_level` | `VERBOSE` | sshd LogLevel (`""` leaves sshd alone) |
 | `auditd_verify` / `auditd_verify_fail` | `true` / `true` | Post-apply check |
 
-## Example
+## Dependencies
+
+None.
+
+## Example Playbook
 
 ```yaml
 - hosts: all
@@ -67,7 +71,7 @@ See `defaults/main.yml` and `meta/argument_specs.yml`. The main ones:
 Search the records: `sudo ausearch -k exec -i --start today`,
 `sudo ausearch -k exec -i --session <ses>`, `sudo aureport -x --summary`.
 
-## Limits
+## Notes
 
 - Commands that run in processes not started from a login session aren't recorded by
   `auid!=unset` rules. This includes commands typed in a `docker exec` shell: they run under
@@ -78,6 +82,16 @@ Search the records: `sudo ausearch -k exec -i --start today`,
 
 ## Testing
 
-`molecule test` (scenario `default`) renders every file into a temporary root with
-`auditd_install` and `auditd_manage_service` off. It runs the scenario twice for idempotence
-and checks the rendered files and that invalid rule blocks are rejected.
+The scenarios run against a fake `auditctl`, so no containers are needed.
+
+```bash
+tests/molecule.sh auditd [<scenario>]
+```
+
+| Scenario | Covers |
+|---|---|
+| `default` | renders every file into a temporary root with `auditd_install` and `auditd_manage_service` off; idempotence; invalid rule blocks are rejected |
+
+## License
+
+Apache-2.0
