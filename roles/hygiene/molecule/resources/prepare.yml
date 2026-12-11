@@ -1,0 +1,25 @@
+---
+- name: Prepare a fake root with allowed and stray entries
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Create directories
+      ansible.builtin.file:
+        path: "{{ fake_root }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: [root, home/ubuntu/.ssh, tmp/systemd-private-a]
+
+    - name: Create files
+      ansible.builtin.copy:
+        dest: "{{ fake_root }}/{{ item }}"
+        content: "x\n"
+        mode: "0644"
+      loop: [root/.bashrc, root/stray.txt, "home/ubuntu/NXM_x[],y", tmp/old.sh, tmp/fresh.sh]
+
+    - name: Age everything except tmp/fresh.sh by 40 days
+      ansible.builtin.command:
+        argv: [touch, -h, -d, 40 days ago, "{{ fake_root }}/{{ item }}"]
+      loop: [root/.bashrc, root/stray.txt, "home/ubuntu/NXM_x[],y", home/ubuntu/.ssh,
+             tmp/old.sh, tmp/systemd-private-a]
+      changed_when: false

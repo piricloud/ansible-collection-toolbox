@@ -1,0 +1,10 @@
+---
+# Directories to scan (globs) -> {min_age_days: N}; set by playbooks/vars/layers.yml.
+hygiene_paths: {}
+# Allowlist blocks -> {paths: [globs], names: [patterns]}; set by playbooks/vars/layers.yml.
+hygiene_allow: {}
+hygiene_quarantine: false
+hygiene_quarantine_dir: /var/lib/piri-hygiene/quarantine
+hygiene_purge_days: 30
+hygiene_docker: true
+hygiene_docker_prune: false

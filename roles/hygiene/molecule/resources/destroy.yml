@@ -1,0 +1,9 @@
+---
+- name: Destroy the fake root
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Remove the fake root
+      ansible.builtin.file:
+        path: "{{ fake_root }}"
+        state: absent

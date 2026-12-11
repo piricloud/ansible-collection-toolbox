@@ -1,0 +1,15 @@
+---
+all:
+  vars:
+    # Dict keys are not templated, so the paths are built in an expression.
+    hygiene_paths: >-
+      {{ {fake_root ~ '/root': {'min_age_days': 1},
+          fake_root ~ '/home/*': {'min_age_days': 1},
+          fake_root ~ '/tmp': {'min_age_days': 7}} }}
+    hygiene_allow:
+      shell:
+        paths: ["{{ fake_root }}/root", "{{ fake_root }}/home/*"]
+        names: [.bashrc, .ssh]
+      tmp-system:
+        paths: ["{{ fake_root }}/tmp"]
+        names: [systemd-private-*]

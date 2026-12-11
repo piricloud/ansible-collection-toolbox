@@ -1,0 +1,44 @@
+---
+- name: Validate the allowlist blocks
+  ansible.builtin.assert:
+    that:
+      - item.value is mapping
+      - item.value.paths is defined and item.value.paths is sequence and item.value.paths is not string
+      - item.value.names is defined and item.value.names is sequence and item.value.names is not string
+    fail_msg: "hygiene_allow block '{{ item.key }}' needs the lists 'paths' and 'names'"
+    quiet: true
+  loop: "{{ hygiene_allow | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Validate the scanned paths
+  ansible.builtin.assert:
+    that:
+      - item.value is mapping
+      - item.value.min_age_days is defined and item.value.min_age_days is integer
+    fail_msg: "hygiene_paths entry '{{ item.key }}' needs an integer 'min_age_days'"
+    quiet: true
+  loop: "{{ hygiene_paths | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Scan for stray files and Docker leftovers
+  piricloud.toolbox.hygiene_scan:
+    paths: "{{ hygiene_paths }}"
+    allow: "{{ hygiene_allow }}"
+    quarantine: "{{ hygiene_quarantine }}"
+    quarantine_dir: "{{ hygiene_quarantine_dir }}"
+    purge_days: "{{ hygiene_purge_days }}"
+    docker: "{{ hygiene_docker }}"
+    docker_prune: "{{ hygiene_docker_prune }}"
+  register: hygiene_result
+
+- name: Report findings
+  ansible.builtin.debug:
+    msg: "{{ hygiene_result | piricloud.toolbox.hygiene_report }}"
+  when: hygiene_result | piricloud.toolbox.hygiene_report | length > 0
+
+- name: Fleet hygiene summary
+  ansible.builtin.debug:
+    msg: "{{ ansible_play_hosts_all | piricloud.toolbox.hygiene_summary(hostvars) }}"
+  run_once: true

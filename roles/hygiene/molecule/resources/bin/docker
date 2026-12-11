@@ -1,0 +1,7 @@
+#!/bin/sh
+# Fake docker CLI: one dangling image, no exited containers.
+case "$1" in
+  images) printf 'abc 300MB\n' ;;
+  ps) ;;
+  image) printf 'Total reclaimed space: 300MB\n' ;;
+esac

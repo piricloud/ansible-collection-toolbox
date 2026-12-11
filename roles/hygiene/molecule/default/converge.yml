@@ -1,0 +1,17 @@
+---
+- name: Report in check mode
+  hosts: all
+  gather_facts: false
+  check_mode: true
+  roles:
+    - role: piricloud.toolbox.hygiene
+      vars:
+        hygiene_quarantine: true
+
+- name: Quarantine stray entries
+  hosts: all
+  gather_facts: false
+  roles:
+    - role: piricloud.toolbox.hygiene
+      vars:
+        hygiene_quarantine: true

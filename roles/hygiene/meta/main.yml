@@ -1,0 +1,17 @@
+---
+galaxy_info:
+  role_name: hygiene
+  author: Piri Cloud
+  description: Report stray files and Docker leftovers on hosts, and optionally quarantine the files
+  license: Apache-2.0
+  min_ansible_version: "2.18"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+  galaxy_tags:
+    - hygiene
+    - cleanup
+    - docker
+dependencies: []

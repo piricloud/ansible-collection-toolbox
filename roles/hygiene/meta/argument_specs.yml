@@ -1,0 +1,39 @@
+---
+argument_specs:
+  main:
+    short_description: Report stray files and Docker leftovers, and optionally quarantine the files
+    description:
+      - Lists the top-level entries of the scanned directories that no allowlist block allows and that
+        are old enough, plus dangling Docker images and exited containers. Prints a report per host and
+        a fleet summary.
+      - With hygiene_quarantine, moves those entries to a timestamped run directory and deletes run
+        directories older than hygiene_purge_days. Supports check mode.
+    options:
+      hygiene_paths:
+        type: dict
+        required: true
+        description: Directories to scan (glob patterns) mapped to {min_age_days, N}.
+      hygiene_allow:
+        type: dict
+        required: true
+        description: Allowlist blocks, name mapped to {paths, [globs], names, [fnmatch patterns]}.
+      hygiene_quarantine:
+        type: bool
+        default: false
+        description: Move stray entries to hygiene_quarantine_dir and purge old run directories.
+      hygiene_quarantine_dir:
+        type: path
+        default: /var/lib/piri-hygiene/quarantine
+        description: Where quarantine run directories are created.
+      hygiene_purge_days:
+        type: int
+        default: 30
+        description: Delete quarantine run directories older than this (0 keeps them).
+      hygiene_docker:
+        type: bool
+        default: true
+        description: Report dangling images and exited containers.
+      hygiene_docker_prune:
+        type: bool
+        default: false
+        description: Run docker image prune -f (dangling images only).

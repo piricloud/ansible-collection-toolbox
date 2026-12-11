@@ -1,0 +1,43 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  vars:
+    stray_files: [root/stray.txt, "home/ubuntu/NXM_x[],y", tmp/old.sh]
+    kept_files: [root/.bashrc, home/ubuntu/.ssh, tmp/systemd-private-a, tmp/fresh.sh]
+  tasks:
+    - name: Find quarantine runs
+      ansible.builtin.find:
+        paths: "{{ hygiene_quarantine_dir }}"
+        file_type: directory
+      register: runs
+
+    - name: Stat stray files at the source and in the quarantine run
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop: >-
+        {{ stray_files | map('regex_replace', '^', fake_root ~ '/') | list
+           + stray_files | map('regex_replace', '^', runs.files[0].path ~ fake_root ~ '/') | list
+           + kept_files | map('regex_replace', '^', fake_root ~ '/') | list }}
+      register: stats
+
+    - name: Strays moved to the single run, allowed and fresh entries kept
+      ansible.builtin.assert:
+        that:
+          - runs.files | length == 1
+          - stats.results[:3] | map(attribute='stat.exists') | list == [false, false, false]
+          - stats.results[3:6] | map(attribute='stat.exists') | list == [true, true, true]
+          - stats.results[6:] | map(attribute='stat.exists') | list == [true, true, true, true]
+
+    - name: Scan again
+      piricloud.toolbox.hygiene_scan:
+        paths: "{{ hygiene_paths }}"
+        allow: "{{ hygiene_allow }}"
+        quarantine_dir: "{{ hygiene_quarantine_dir }}"
+      register: rescan
+
+    - name: Nothing is left to report
+      ansible.builtin.assert:
+        that:
+          - rescan.strays == []
+          - rescan.docker.dangling_images == 1

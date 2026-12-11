@@ -1,0 +1,9 @@
+---
+all:
+  hosts:
+    instance:
+      ansible_connection: local
+      ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  vars:
+    fake_root: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/root"
+    hygiene_quarantine_dir: "{{ fake_root }}/q"
