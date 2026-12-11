@@ -214,3 +214,27 @@ piri_auto_upgrades_needrestart_never_restart:
   - '^maas'
   - '^named\.service$'
   - '^postgresql'
+
+##########################
+# Host hygiene (playbook hygiene, role hygiene)
+##########################
+# Directories to scan -> how old an entry must be before it counts as a stray.
+piri_hygiene_paths:
+  /root: {min_age_days: 1}
+  /home/*: {min_age_days: 1}
+  /tmp: {min_age_days: 7}
+  /var/tmp: {min_age_days: 30}
+# Entries that belong there: shell dotfiles, files MAAS/curtin leave in /root, and live
+# system directories in /tmp (systemd PrivateTmp, snap, X11 sockets, cloud-init, cephadm).
+piri_hygiene_allow:
+  shell:
+    paths: [/root, /home/*]
+    names: [.bashrc, .profile, .bash_logout, .bash_history, .cache, .config, .ssh, .ansible,
+            .sudo_as_admin_successful, .lesshst, .viminfo, .wget-hsts, .selected_editor, snap]
+  maas-curtin:
+    paths: [/root]
+    names: [curtin-install-cfg.yaml, curtin-install.log, dmi.bin]
+  tmp-system:
+    paths: [/tmp, /var/tmp]
+    names: [systemd-private-*, snap-private-tmp, .X11-unix, .ICE-unix, .XIM-unix, .font-unix,
+            .Test-unix, cloud-init, cephadm-*]

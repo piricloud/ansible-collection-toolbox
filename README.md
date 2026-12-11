@@ -1,7 +1,7 @@
 # piricloud.toolbox
 
 Ansible collection by [Piri Cloud](https://piri.cloud) for hosts that run Kolla-Ansible OpenStack and cephadm Ceph on Ubuntu.
-It manages Ceph cluster settings, TuneD, auditd and unattended upgrades. Each playbook ships a Piri Cloud baseline that you adjust with variables.
+It manages Ceph cluster settings, TuneD, auditd and unattended upgrades, and reports stray files on hosts. Each playbook ships a Piri Cloud baseline that you adjust with variables.
 
 | Playbook | Role | Default hosts | Override |
 |---|---|---|---|
@@ -9,6 +9,7 @@ It manages Ceph cluster settings, TuneD, auditd and unattended upgrades. Each pl
 | `tuned` | `tuned` | `baremetal` | `tuned_hosts` |
 | `auditd` | `auditd` | `baremetal` | `auditd_hosts` |
 | `auto_upgrades` | `auto_upgrades` | `baremetal` | `auto_upgrades_hosts` |
+| `hygiene` | `hygiene` | `baremetal` | `hygiene_hosts` |
 
 ## Requirements
 
@@ -55,6 +56,9 @@ playbooks:
   - name: ceph-config
     path: <venv>/collections/ansible_collections/piricloud/toolbox/playbooks/ceph_config.yml
     stages: ceph
+  - name: hygiene
+    path: <venv>/collections/ansible_collections/piricloud/toolbox/playbooks/hygiene.yml
+    enabled: false   # report only when named
 ```
 
 ```bash
@@ -72,9 +76,9 @@ Each layer overrides the one above it.
 | Baseline | `piri_*` | `playbooks/vars/baseline.yml` (do not edit) |
 | Common | `<x>_common` | `globals.yml` |
 | Region | `<x>_region` | inventory `group_vars` |
-| Host | `<x>_host` | host vars (only `auto_upgrades_unattended_host`, and `tuned_profile` to pin a profile) |
+| Host | `<x>_host` | host vars (only `auto_upgrades_unattended_host`, `hygiene_paths_host`, `hygiene_allow_host`, and `tuned_profile` to pin a profile) |
 
-`<x>` is `ceph_config`, `ceph_config_checks`, `ceph_config_mgr_modules`, `tuned_profiles`, `tuned_main_conf`, `auditd_rules`, `auditd_conf`, `auto_upgrades_allowed_origins`, `auto_upgrades_package_blacklist`, `auto_upgrades_needrestart_never_restart`.
+`<x>` is `ceph_config`, `ceph_config_checks`, `ceph_config_mgr_modules`, `tuned_profiles`, `tuned_main_conf`, `auditd_rules`, `auditd_conf`, `auto_upgrades_allowed_origins`, `auto_upgrades_package_blacklist`, `auto_upgrades_needrestart_never_restart`, `hygiene_paths`, `hygiene_allow`.
 `auto_upgrades_unattended` has common, region and host layers.
 `tuned_group_profiles_region` replaces the baseline `piri_tuned_group_profiles` as a whole.
 Role variables that `layers.yml` does not set (e.g. `ceph_config_apt_repo_regex`, `ceph_config_admin_node_aliases`, `auditd_sshd_log_level`) are set directly in inventory or `globals.yml` as usual.

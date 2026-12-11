@@ -52,3 +52,10 @@ auto_upgrades_package_blacklist: >-
 auto_upgrades_needrestart_never_restart: >-
   {{ [piri_auto_upgrades_needrestart_never_restart, auto_upgrades_needrestart_never_restart_common | default([]),
       auto_upgrades_needrestart_never_restart_region | default([])] | piricloud.toolbox.layer_list }}
+
+hygiene_paths: >-
+  {{ [piri_hygiene_paths, hygiene_paths_common | default({}), hygiene_paths_region | default({}),
+      hygiene_paths_host | default({})] | piricloud.toolbox.layer_dict }}
+hygiene_allow: >-
+  {{ [piri_hygiene_allow, hygiene_allow_common | default({}), hygiene_allow_region | default({}),
+      hygiene_allow_host | default({})] | piricloud.toolbox.layer_dict }}

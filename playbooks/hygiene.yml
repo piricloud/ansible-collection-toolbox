@@ -1,0 +1,23 @@
+---
+# Host hygiene: reports top-level entries in /root, /home/*, /tmp and /var/tmp that no allowlist
+# block allows, plus dangling Docker images and exited containers. Read-only unless asked:
+# -e hygiene_quarantine=true moves strays to /var/lib/piri-hygiene/quarantine/<run>/ and purges
+# runs older than hygiene_purge_days; -e hygiene_docker_prune=true prunes dangling images.
+# Paths and allowlist: hygiene_{paths,allow}_common (block replaces block, null removes it),
+# _region and _host.
+#
+#   kolla-ansible playbook run hygiene -i <inventory> --check [--limit <hosts>]
+#   kolla-ansible playbook run hygiene -i <inventory> -e hygiene_quarantine=true -e hygiene_serial=25%
+#
+# All hosts at once by default (hygiene_serial, default 100%); a failure stops later batches.
+- name: Report and quarantine stray files
+  hosts: "{{ hygiene_hosts | default('baremetal') }}"
+  become: true
+  gather_facts: false
+  serial: "{{ hygiene_serial | default('100%') }}"
+  max_fail_percentage: 0
+  vars_files:
+    - vars/baseline.yml
+    - vars/layers.yml
+  roles:
+    - role: piricloud.toolbox.hygiene

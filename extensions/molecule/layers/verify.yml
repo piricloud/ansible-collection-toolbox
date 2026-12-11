@@ -32,6 +32,9 @@
         auto_upgrades_allowed_origins: "{{ auto_upgrades_allowed_origins }}"
         auto_upgrades_package_blacklist: "{{ auto_upgrades_package_blacklist }}"
         auto_upgrades_needrestart_never_restart: "{{ auto_upgrades_needrestart_never_restart }}"
+      hygiene:
+        hygiene_paths: "{{ hygiene_paths }}"
+        hygiene_allow: "{{ hygiene_allow }}"
   tasks:
     - name: Validate inputs of role {{ item.key }}
       ansible.builtin.validate_argument_spec:

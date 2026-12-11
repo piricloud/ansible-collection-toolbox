@@ -165,3 +165,26 @@
           - "'rgw_enable_usage_log' not in options"
           - mclock | length == 1
           - mclock[0].value == 'balanced'
+
+- name: Hygiene layers
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../../../playbooks/vars/baseline.yml
+    - ../../../playbooks/vars/layers.yml
+  vars:
+    hygiene_paths_common: {/tmp: {min_age_days: 3}}
+    hygiene_allow_region: {tmp-system: null}
+    hygiene_allow_host: {operator-tools: {paths: [/home/ubuntu], names: [.vim]}}
+  tasks:
+    - name: Baseline blocks reach the role inputs, later layers win, null removes a block
+      ansible.builtin.assert:
+        that:
+          - "'.bashrc' in hygiene_allow.shell.names"
+          - "'/root' in hygiene_allow['maas-curtin'].paths"
+          - "'tmp-system' not in hygiene_allow"
+          - hygiene_allow['operator-tools'].names == ['.vim']
+          - hygiene_paths['/tmp'].min_age_days == 3
+          - hygiene_paths['/var/tmp'].min_age_days == 30
+          - hygiene_paths['/root'].min_age_days == 1
