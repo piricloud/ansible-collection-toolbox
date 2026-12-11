@@ -103,6 +103,7 @@ docker:
 """
 
 import datetime
+import errno
 import fnmatch
 import glob
 import os
@@ -223,6 +224,32 @@ def run_dir(quarantine_dir, now, check):
     return path
 
 
+def _lchown_like(src, dst):
+    info = os.lstat(src)
+    os.chown(dst, info.st_uid, info.st_gid, follow_symlinks=False)
+
+
+def _move(src, dst):
+    """Rename, or copy (keeping owner, mode and times) and remove across filesystems."""
+    try:
+        os.rename(src, dst)
+        return
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+    if os.path.isdir(src) and not os.path.islink(src):
+        shutil.copytree(src, dst, symlinks=True)
+        for root, dirs, files in os.walk(src):
+            for name in [''] + dirs + files:
+                path = os.path.join(root, name) if name else root
+                _lchown_like(path, os.path.normpath(os.path.join(dst, os.path.relpath(path, src))))
+        shutil.rmtree(src)
+    else:
+        shutil.copy2(src, dst, follow_symlinks=False)
+        _lchown_like(src, dst)
+        os.unlink(src)
+
+
 def quarantine(strays, target, check):
     moved, skipped = [], []
     for item in strays:
@@ -237,7 +264,7 @@ def quarantine(strays, target, check):
         if not check:
             try:
                 os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
-                shutil.move(path, dest)
+                _move(path, dest)
             except OSError as error:
                 skipped.append({'path': path, 'reason': str(error)})
                 continue

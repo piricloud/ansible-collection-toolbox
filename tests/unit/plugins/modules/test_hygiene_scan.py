@@ -315,3 +315,34 @@ def test_main_report_only_is_unchanged(tmp_path, monkeypatch, fake_docker):
     result = run_main(monkeypatch, args, False)
     assert result['changed'] is False
     assert len(result['strays']) == 1 and result['quarantined'] == []
+
+
+def test_quarantine_across_filesystems_keeps_owner_and_times(tmp_path, monkeypatch):
+    import errno
+    tree = make(tmp_path / 'home' / 'tree', 10, directory=True)
+    inner = make(tree / 'sub' / 'f', 10)
+    (tree / 'link').symlink_to('sub/f')
+    single = make(tmp_path / 'home' / 'single', 10)
+    real_rename = os.rename
+
+    def rename(src, dst, *args, **kwargs):
+        if str(src).startswith(str(tmp_path / 'home')):
+            raise OSError(errno.EXDEV, 'Invalid cross-device link')
+        return real_rename(src, dst, *args, **kwargs)
+
+    chowned = []
+    monkeypatch.setattr(hygiene_scan.os, 'rename', rename)
+    monkeypatch.setattr(hygiene_scan.os, 'chown',
+                        lambda path, uid, gid, **kw: chowned.append((str(path), uid, gid)))
+    target = tmp_path / 'q' / 'run'
+    moved, skipped = quarantine([stray(tree), stray(single)], str(target), False)
+    assert skipped == [] and len(moved) == 2
+    dest_tree = target / str(tree).lstrip('/')
+    assert (dest_tree / 'sub' / 'f').read_bytes() == b'x'
+    assert os.readlink(dest_tree / 'link') == 'sub/f'
+    assert (dest_tree / 'sub' / 'f').stat().st_mtime == NOW - 10 * DAY
+    assert not tree.exists() and not single.exists()
+    owned = {path for path, uid, gid in chowned if uid == os.getuid()}
+    for path in (dest_tree, dest_tree / 'sub', dest_tree / 'sub' / 'f', dest_tree / 'link',
+                 target / str(single).lstrip('/')):
+        assert str(path) in owned
