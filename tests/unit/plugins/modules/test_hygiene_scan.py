@@ -1,9 +1,11 @@
+import json
 import os
 
 import pytest
 
 import hygiene_scan
-from hygiene_scan import entry_size, is_allowed, purge, quarantine, run_dir, scan
+from hygiene_scan import (docker_prune, docker_report, entry_size, is_allowed, purge,
+                          quarantine, run_dir, scan)
 
 DAY = 86400
 NOW = 1_800_000_000.0
@@ -193,3 +195,123 @@ def test_purge_only_old_run_dirs(tmp_path):
     assert purge(str(base), 30, NOW, False) == [str(old)]
     assert not old.exists() and new.exists()
     assert purge(str(tmp_path / 'missing'), 30, NOW, False) == []
+
+
+FAKE_DOCKER = """#!/bin/sh
+echo "$@" >> "$FAKE_DOCKER_LOG"
+case "$1" in
+  images) printf 'abc 1.5GB\nabc 1.5GB\ndef 300MB\n' ;;
+  ps) printf 'old\timg:1\tExited (0) 3 days ago\n' ;;
+  image) printf 'Deleted Images:\nTotal reclaimed space: 1.8GB\n' ;;
+esac
+"""
+
+
+@pytest.fixture
+def fake_docker(tmp_path, monkeypatch):
+    cli = tmp_path / 'bin' / 'docker'
+    cli.parent.mkdir()
+    cli.write_text(FAKE_DOCKER)
+    cli.chmod(0o755)
+    log = tmp_path / 'docker.log'
+    log.write_text('')
+    monkeypatch.setenv('FAKE_DOCKER_LOG', str(log))
+    monkeypatch.setenv('PATH', '%s:%s' % (cli.parent, os.environ['PATH']))
+    return str(cli), log
+
+
+def test_docker_report_parses_fake_cli(fake_docker):
+    report = docker_report(fake_docker[0])
+    assert report == {'available': True, 'dangling_images': 2, 'dangling_bytes': 1_800_000_000,
+                      'exited_containers': [{'name': 'old', 'image': 'img:1',
+                                             'status': 'Exited (0) 3 days ago'}]}
+
+
+def test_docker_report_without_cli():
+    assert docker_report(None) == {'available': False, 'dangling_images': 0,
+                                   'dangling_bytes': 0, 'exited_containers': []}
+
+
+def test_docker_report_failing_cli_is_not_fatal(tmp_path):
+    cli = tmp_path / 'docker'
+    cli.write_text('#!/bin/sh\necho "Cannot connect to the Docker daemon" >&2\nexit 1\n')
+    cli.chmod(0o755)
+    report = docker_report(str(cli))
+    assert report['available'] is False
+    assert 'Cannot connect' in report['error']
+
+
+def test_docker_prune_check_mode_runs_nothing(fake_docker):
+    cli, log = fake_docker
+    assert docker_prune(cli, True) == ''
+    assert log.read_text() == ''
+    assert docker_prune(cli, False) == '1.8GB'
+    assert log.read_text() == 'image prune -f\n'
+
+
+class Exit(Exception):
+    pass
+
+
+def run_main(monkeypatch, args, check):
+    from ansible.module_utils import basic
+    result = {}
+
+    def exit_json(self, **kwargs):
+        result.update(kwargs)
+        raise Exit()
+
+    def fail_json(self, **kwargs):
+        result.update(kwargs, failed=True)
+        raise Exit()
+
+    monkeypatch.setattr(hygiene_scan.time, 'time', lambda: NOW)
+    monkeypatch.setattr(basic.AnsibleModule, 'exit_json', exit_json)
+    monkeypatch.setattr(basic.AnsibleModule, 'fail_json', fail_json)
+    module_args = dict(args, _ansible_check_mode=check)
+    try:
+        from ansible.module_utils.testing import patch_module_args
+    except ImportError:
+        monkeypatch.setattr(basic, '_ANSIBLE_ARGS',
+                            json.dumps({'ANSIBLE_MODULE_ARGS': module_args}).encode())
+        with pytest.raises(Exit):
+            hygiene_scan.main()
+    else:
+        with patch_module_args(module_args), pytest.raises(Exit):
+            hygiene_scan.main()
+    return result
+
+
+def test_main_check_mode_end_to_end(tmp_path, monkeypatch, fake_docker):
+    source = make(tmp_path / 'tmp' / 'old.sh', 10)
+    args = {'paths': {str(tmp_path / 'tmp'): {'min_age_days': 7}}, 'allow': ALLOW,
+            'quarantine': True, 'quarantine_dir': str(tmp_path / 'tmp' / 'q'),
+            'docker_prune': True}
+    result = run_main(monkeypatch, args, True)
+    assert result['changed'] is True
+    assert [s['path'] for s in result['strays']] == [str(source)]
+    assert [m['path'] for m in result['quarantined']] == [str(source)]
+    assert source.exists() and not (tmp_path / 'tmp' / 'q').exists()
+    assert result['docker']['dangling_images'] == 2
+    assert fake_docker[1].read_text().count('prune') == 0
+
+
+def test_main_quarantine_run_then_clean(tmp_path, monkeypatch, fake_docker):
+    source = make(tmp_path / 'tmp' / 'old.sh', 10)
+    quarantine_dir = tmp_path / 'tmp' / 'q'
+    args = {'paths': {str(tmp_path / 'tmp'): {'min_age_days': 7}}, 'allow': ALLOW,
+            'quarantine': True, 'quarantine_dir': str(quarantine_dir), 'docker': False}
+    first = run_main(monkeypatch, args, False)
+    assert first['changed'] is True and not source.exists()
+    assert first['docker'] == {'available': False, 'dangling_images': 0,
+                               'dangling_bytes': 0, 'exited_containers': []}
+    second = run_main(monkeypatch, args, False)
+    assert second['changed'] is False and second['strays'] == []
+
+
+def test_main_report_only_is_unchanged(tmp_path, monkeypatch, fake_docker):
+    make(tmp_path / 'tmp' / 'old.sh', 10)
+    args = {'paths': {str(tmp_path / 'tmp'): {'min_age_days': 7}}, 'allow': ALLOW}
+    result = run_main(monkeypatch, args, False)
+    assert result['changed'] is False
+    assert len(result['strays']) == 1 and result['quarantined'] == []

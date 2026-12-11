@@ -107,8 +107,13 @@ import fnmatch
 import glob
 import os
 import pwd
+import re
 import shutil
 import stat
+import subprocess
+import time
+
+from ansible.module_utils.basic import AnsibleModule
 
 
 def is_allowed(directory, name, allow):
@@ -257,8 +262,82 @@ def purge(quarantine_dir, days, now, check):
     return purged
 
 
+_UNITS = {'B': 1, 'kB': 1000, 'KB': 1000, 'MB': 1000 ** 2, 'GB': 1000 ** 3, 'TB': 1000 ** 4}
+
+
+def _size(text):
+    match = re.fullmatch(r'([0-9.]+)\s*([kKMGT]?B)', text.strip())
+    return int(round(float(match.group(1)) * _UNITS[match.group(2)])) if match else 0
+
+
+def _docker(cli, *args):
+    return subprocess.run([cli] + list(args), capture_output=True, text=True, check=False)
+
+
+def docker_report(cli):
+    report = {'available': False, 'dangling_images': 0, 'dangling_bytes': 0, 'exited_containers': []}
+    if cli is None:
+        return report
+    images = _docker(cli, 'images', '-f', 'dangling=true', '--format', '{{.ID}} {{.Size}}')
+    containers = _docker(cli, 'ps', '-a', '-f', 'status=exited', '-f', 'status=created',
+                         '--format', '{{.Names}}\t{{.Image}}\t{{.Status}}')
+    for result in (images, containers):
+        if result.returncode != 0:
+            report['error'] = result.stderr.strip()
+            return report
+    sizes = {}
+    for line in images.stdout.splitlines():
+        if line.strip():
+            image_id, _, size = line.partition(' ')
+            sizes[image_id] = _size(size)
+    report.update(available=True, dangling_images=len(sizes), dangling_bytes=sum(sizes.values()))
+    for line in containers.stdout.splitlines():
+        if line.strip():
+            name, image, status = (line.split('\t') + ['', ''])[:3]
+            report['exited_containers'].append({'name': name, 'image': image, 'status': status})
+    return report
+
+
+def docker_prune(cli, check):
+    if check:
+        return ''
+    result = _docker(cli, 'image', 'prune', '-f')
+    match = re.search(r'Total reclaimed space:\s*(\S+)', result.stdout)
+    return match.group(1) if match else ''
+
+
 def main():
-    pass
+    module = AnsibleModule(
+        argument_spec={
+            'paths': {'type': 'dict', 'required': True},
+            'allow': {'type': 'dict', 'required': True},
+            'quarantine': {'type': 'bool', 'default': False},
+            'quarantine_dir': {'type': 'path', 'default': '/var/lib/piri-hygiene/quarantine'},
+            'purge_days': {'type': 'int', 'default': 30},
+            'docker': {'type': 'bool', 'default': True},
+            'docker_prune': {'type': 'bool', 'default': False},
+        },
+        supports_check_mode=True,
+    )
+    params = module.params
+    check = module.check_mode
+    now = time.time()
+
+    strays = scan(params['paths'], params['allow'], now, [params['quarantine_dir']])
+    moved, skipped, purged = [], [], []
+    if params['quarantine']:
+        if strays:
+            target = run_dir(params['quarantine_dir'], now, check)
+            moved, skipped = quarantine(strays, target, check)
+        purged = purge(params['quarantine_dir'], params['purge_days'], now, check)
+
+    docker = docker_report(module.get_bin_path('docker') if params['docker'] else None)
+    if params['docker_prune'] and docker['available'] and docker['dangling_images']:
+        docker['reclaimed'] = docker_prune(module.get_bin_path('docker'), check)
+        docker['pruned'] = True
+
+    module.exit_json(changed=bool(moved or purged or docker.get('pruned')), strays=strays,
+                     quarantined=moved, skipped=skipped, purged=purged, docker=docker)
 
 
 if __name__ == '__main__':
